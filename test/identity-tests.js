@@ -79,6 +79,19 @@ async function main() {
       assert.equal(p.version, '140.0.0.0'); assert.equal(p.uaPlatform, expected);
     }
   });
+  await test('custom Chrome version updates the shared UA and client hints while preserving the platform', () => {
+    const automatic = Identity.buildProfile('Chrome/151.0.0.0', 'Win32');
+    const userAgent = automatic.userAgent.replace('151.0.0.0', '141.2.3.4');
+    const profile = Identity.withUserAgent(automatic, userAgent);
+    assert.strictEqual(Identity.withUserAgent(automatic, ''), automatic);
+    assert.equal(profile.userAgent, userAgent);
+    assert.equal(profile.appVersion, userAgent.slice('Mozilla/'.length));
+    assert.equal(profile.uaPlatform, 'Windows');
+    assert.deepEqual(profile.brands.map(brand => brand.version), ['141', '141']);
+    assert.deepEqual(profile.fullVersionList.map(brand => brand.version), ['141.2.3.4', '141.2.3.4']);
+    assert.equal(Identity.withUserAgent(automatic, userAgent.replace('Windows NT 10.0', 'Linux')), null);
+    assert.equal(Identity.withUserAgent(automatic, userAgent + '\r\nDNT: 1'), null);
+  });
   await test('admitted identity preserves native objects and validation', async () => {
     const ctx = page('claude.ai', 'Mozilla/5.0 (Linux; Android 14; HUAWEI) Chrome/140.0.0.0 Mobile QQBrowser/20', 'Android', 'HUAWEI P60');
     vm.runInContext('publish({guardSelection:true,identityEnabled:true})', ctx);

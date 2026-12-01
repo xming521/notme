@@ -52,7 +52,7 @@
       "type": "block"
     },
     "condition": {
-      "regexFilter": "^(https?|wss)://(fuck-claude\\.vercel\\.app|fuck-claude\\.app)\\.?(?::[0-9]+)?/",
+      "regexFilter": "^(https?|wss)://(fuck-claude\\.vercel\\.app|fuck-claude\\.app|meowvps\\.com)\\.?(?::[0-9]+)?/",
       "excludedResourceTypes": [
         "main_frame"
       ]
@@ -68,7 +68,7 @@
       }
     },
     "condition": {
-      "regexFilter": "^(https?|wss)://(fuck-claude\\.vercel\\.app|fuck-claude\\.app)\\.?(?::[0-9]+)?/.*",
+      "regexFilter": "^(https?|wss)://(fuck-claude\\.vercel\\.app|fuck-claude\\.app|meowvps\\.com)\\.?(?::[0-9]+)?/.*",
       "resourceTypes": [
         "main_frame"
       ]

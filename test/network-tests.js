@@ -58,8 +58,8 @@ test('主域及新子域受保护，仿冒域名不匹配', () => {
     assert.equal(Network.protectedHost(`https://evil${root}/`), null);
   }
 });
-test('两个检测站进入访问闸门，仅匹配指定域名，不扩大到子域或整个 Vercel 平台', () => {
-  for (const host of Network.VERIFICATION_DOMAINS) {
+test('指定检测站进入访问闸门，仅匹配完整域名，不扩大到子域或整个 Vercel 平台', () => {
+  for (const host of ['fuck-claude.vercel.app', 'fuck-claude.app', 'meowvps.com']) {
     assert.equal(Network.verificationHost(`https://${host}/scan`), host);
     assert.equal(Network.verificationHost(`https://${host.toUpperCase()}./`), host);
     assert.equal(Network.protectedHost(`https://${host}/`), host);

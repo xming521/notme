@@ -9,27 +9,100 @@ let revision = 0;
 let preferencesTask = Promise.resolve();
 const $ = selector => document.querySelector(selector);
 const surfaces = NotmeEnvironment.SURFACES;
-const native = { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: navigator.language };
+const webglFields = NotmeEnvironment.WEBGL_FIELDS;
+const visitSelectionKey = 'notme.visitSelection';
+const native = { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: navigator.language, userAgent: navigator.userAgent };
 function selection() {
-  return { ...Object.fromEntries(surfaces.map(({ key }) => [key, $(`input[name="${key}"]:checked`)?.value === 'spoof'])),
+  return { ...Object.fromEntries(surfaces.map(({ key, choices }) => {
+    const value = $(`input[name="${key}"]:checked`)?.value;
+    return [key, choices ? value : value === 'spoof'];
+  })),
+    ...Object.fromEntries(webglFields.map(({ key }) => [key, $(`#${key}`).value.trim()])),
+    customUserAgent: $('#customUserAgent').value.trim(),
     geoMode: $('input[name="enabled"]:checked')?.value || 'blocked' };
 }
 function setSelection(values) {
-  for (const { key } of surfaces) {
-    const value = key === 'enabled' ? values.geoMode || (values.enabled ? 'spoof' : 'native') : values[key] ? 'spoof' : 'native';
+  for (const { key, choices } of surfaces) {
+    const value = choices ? values[key]
+      : key === 'enabled' ? values.geoMode || (values.enabled ? 'spoof' : 'native') : values[key] ? 'spoof' : 'native';
     $(`input[name="${key}"][value="${value}"]`).checked = true;
   }
+  for (const { key } of webglFields) {
+    if (typeof values[key] === 'string') $(`#${key}`).value = values[key];
+  }
+  if (typeof values.customUserAgent === 'string') $('#customUserAgent').value = values.customUserAgent;
 }
 function showMode() {
   const selected = selection();
-  const allNative = surfaces.every(({ key }) => !selected[key]) && selected.geoMode === 'native';
-  const preset = surfaces.every(({ key }) => selected[key] === defaults[key]) && selected.geoMode === defaults.geoMode;
+  const allNative = surfaces.every(({ key, choices }) => choices ? selected[key] === 'native' : !selected[key])
+    && selected.geoMode === 'native';
+  const preset = NotmeEnvironment.sameSelection(selected, defaults);
   $('#preset-spoof').setAttribute('aria-pressed', preset);
   $('#preset-native').setAttribute('aria-pressed', allNative);
   $('#mode').textContent = allNative ? '系统默认' : preset ? 'notme 伪装' : '自定义组合';
 }
+function buildWebGLFields() {
+  const fields = document.createElement('div');
+  fields.className = 'webgl-settings'; fields.id = 'webgl-settings'; fields.hidden = true;
+  for (const { key, label, maxLength } of webglFields) {
+    const field = document.createElement('label');
+    field.textContent = label;
+    const input = document.createElement('input');
+    input.id = key; input.type = 'text'; input.maxLength = maxLength; input.spellcheck = false;
+    input.addEventListener('input', () => {
+      $('#confirm').disabled = true;
+      $('#saved').textContent = '';
+    });
+    input.addEventListener('change', check);
+    field.append(input); fields.append(field);
+  }
+  const read = document.createElement('button');
+  read.type = 'button'; read.className = 'secondary'; read.textContent = '填入当前值';
+  read.onclick = () => {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+    if (!debug) { $('#error').textContent = '当前浏览器没有提供 WebGL 厂商和渲染器。'; return; }
+    $('#webglVendor').value = gl.getParameter(debug.UNMASKED_VENDOR_WEBGL);
+    $('#webglRenderer').value = gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+    $('#saved').textContent = '';
+    check();
+  };
+  fields.append(read);
+  return fields;
+}
+function buildUserAgentField() {
+  const field = document.createElement('div');
+  field.className = 'user-agent-setting'; field.id = 'user-agent-setting';
+  const label = document.createElement('label');
+  label.textContent = 'User-Agent';
+  const input = document.createElement('input');
+  input.id = 'customUserAgent'; input.type = 'text'; input.spellcheck = false;
+  input.maxLength = NotmeIdentity.USER_AGENT_MAX_LENGTH;
+  input.placeholder = globalSnapshot.identityProfile.userAgent;
+  input.setAttribute('aria-describedby', 'user-agent-hint');
+  input.oninput = () => {
+    $('#confirm').disabled = true;
+    $('#saved').textContent = '';
+  };
+  input.onchange = check;
+  label.append(input);
+  const hint = document.createElement('small');
+  hint.id = 'user-agent-hint';
+  hint.textContent = '留空使用自动值。手动设置时可修改 Chrome 版本。';
+  const fill = document.createElement('button');
+  fill.type = 'button'; fill.className = 'secondary'; fill.textContent = '填入自动值';
+  fill.onclick = () => {
+    input.value = globalSnapshot.identityProfile.userAgent;
+    $('#saved').textContent = '';
+    input.focus();
+    check();
+  };
+  field.append(label, hint, fill);
+  return field;
+}
 function buildChoices() {
-  $('#choices').replaceChildren(...surfaces.map(({ key, label, note }) => {
+  $('#choices').replaceChildren(...surfaces.map(({ key, label, note, onLabel, choices, seeded }) => {
     const row = document.createElement('div'); row.className = 'choice';
     const text = document.createElement('div');
     const title = document.createElement('b'); title.textContent = label;
@@ -48,17 +121,24 @@ function buildChoices() {
       }
       if (settings.manualTz && !TZData.TZ_ORDER.includes(settings.manualTz)) select.add(new Option(settings.manualTz, settings.manualTz));
       select.value = settings.manualTz;
-      select.onchange = () => updatePreference({ manualTz: select.value }, true);
+      select.onchange = () => updatePreference({ manualTz: select.value }, { refresh: true });
       field.append(select); text.append(field);
     }
+    if (key === 'identityEnabled') text.append(buildUserAgentField());
+    if (key === 'webglMetadata') text.append(buildWebGLFields());
     if (note) { const small = document.createElement('small'); small.textContent = note; text.append(small); }
     const group = document.createElement('div'); group.className = 'switch-options';
-    const choices = key === 'enabled' ? [['blocked', '不提供位置'], ['spoof', '伪装'], ['native', '系统默认']]
-      : [['spoof', '伪装'], ['native', '系统默认']];
-    for (const [value, caption] of choices) {
+    const options = choices ?? (key === 'enabled' ? [['blocked', '不提供位置'], ['spoof', '伪装'], ['native', '系统默认']]
+      : [['spoof', onLabel || '伪装'], ['native', onLabel ? '关闭' : '系统默认']]);
+    for (const [value, caption] of options) {
       const option = document.createElement('label');
       const input = document.createElement('input'); input.type = 'radio'; input.name = key; input.value = value;
-      input.setAttribute('aria-label', `${label}：${caption}`); input.onchange = () => { $('#saved').textContent = ''; check(); };
+      input.setAttribute('aria-label', `${label}：${caption}`);
+      input.onchange = () => {
+        $('#saved').textContent = '';
+        if (settingsOnly && seeded) updatePreference({}, { guardDefaultsPatch: { [key]: value === 'spoof' } });
+        else check();
+      };
       const span = document.createElement('span'); span.textContent = caption;
       option.append(input, span); group.append(option);
     }
@@ -69,18 +149,31 @@ function showChoices(profile) {
   const selected = selection();
   const original = {
     enabled: '使用系统定位与浏览器位置权限', tzEnabled: native.timezone, langEnabled: native.language,
-    identityEnabled: '使用浏览器原本的设备信息', fontEnabled: '使用系统字体',
+    identityEnabled: native.userAgent, fontEnabled: '使用系统字体',
     workerEnabled: '使用原生后台脚本环境', webrtcProtect: '使用浏览器默认策略',
+    canvasNoise: '使用原始 Canvas 像素', webglNoise: '使用原始 WebGL 像素',
+    rectNoise: '使用原始布局测量值', webglMetadata: '使用浏览器报告的厂商和渲染器',
+    audioNoise: '使用原始离线音频样本', mediaDeviceIds: '使用浏览器原有的媒体设备 ID',
+    speechVoices: '使用浏览器的完整语音列表',
   };
   const spoofed = {
     enabled: '使用伪装地区附近的位置',
     tzEnabled: profile?.timezone || settings.manualTz || '跟随出口 IP', langEnabled: profile?.locale || '跟随伪装地区',
     identityEnabled: '显示 Chrome，隐藏设备型号', fontEnabled: '隐藏可用于识别地区的中文字体',
     workerEnabled: '后台脚本也使用所选时区与语言', webrtcProtect: '禁用本站的 WebRTC 连接',
+    canvasNoise: '对读回或导出的 Canvas 像素使用固定扰动', webglNoise: '对读回或导出的 WebGL 像素使用固定扰动',
+    rectNoise: '微调网页读取的布局坐标和尺寸', webglMetadata: '填写厂商和渲染器，建议使用同一设备对应的一组值',
+    audioNoise: '轻微扰动离线渲染返回的音频样本', mediaDeviceIds: '为网页可见的媒体设备 ID 生成稳定的替代值',
+    speechVoices: '每种语言选取一个可用语音，保留浏览器默认语音',
   };
-  for (const { key } of surfaces) $(`#detail-${key}`).textContent = selected[key] ? spoofed[key] : original[key];
+  const dnt = { on: '向网站发送不跟踪请求', off: '不发送不跟踪请求', native: '跟随浏览器的 Do Not Track 设置' };
+  for (const { key } of surfaces) {
+    $(`#detail-${key}`).textContent = key === 'dntMode' ? dnt[selected.dntMode] : selected[key] ? spoofed[key] : original[key];
+  }
   if (selected.geoMode === 'blocked') $('#detail-enabled').textContent = '拒绝网站定位请求，不查询住宅坐标';
   $('#timezone-setting').hidden = !selected.tzEnabled;
+  $('#user-agent-setting').hidden = !selected.identityEnabled;
+  $('#webgl-settings').hidden = !selected.webglMetadata;
   showMode();
 }
 async function api(message) {
@@ -258,7 +351,7 @@ function render(view) {
   $('#confirm').disabled = !ready;
   $('#summary').hidden = false;
   $('#summary').textContent = ready ? warnings
-    ? '可以访问，网络有提示，请核对上方结果。' : '环境已就绪，点击“确认并访问”进入网站。'
+    ? '可以访问，网络有提示，请核对上方结果。' : '环境已就绪。确认并访问时会保存本次选择。'
     : '暂时无法访问，请核对网络结果和所选环境。';
   $('#diagnostics').open = true;
 }
@@ -266,9 +359,9 @@ function renderSettings(snapshot) {
   showChoices(snapshot.override); showInfo(snapshot);
   $('#target').textContent = [snapshot.state?.ipCity, snapshot.override?.timezone, snapshot.override?.locale].filter(Boolean).join(' · ');
   $('#summary').hidden = false;
+  const saveHint = '随机开关自动保存。其他环境选项可点击“保存为默认”。';
   $('#summary').textContent = ['ok', 'manual'].includes(snapshot.state?.status)
-    ? '选择默认环境，点击“保存为默认”生效。打开目标网站时仍会检查并确认。'
-    : '自动检测尚未成功，可以刷新环境或选择手动时区。';
+    ? saveHint : saveHint + '自动检测尚未成功，可以刷新环境或选择手动时区。';
 }
 let progressTimer;
 let progressRun = 0;
@@ -306,6 +399,7 @@ async function check() {
   const started = performance.now();
   const progress = startProgress();
   const chosen = selection();
+  if (!settingsOnly) sessionStorage.setItem(visitSelectionKey, JSON.stringify({ navigationId, selection: chosen }));
   try {
     await preferencesTask;
     if (current !== revision) return;
@@ -315,14 +409,23 @@ async function check() {
       return;
     }
     const policy = await chrome.privacy.network.webRTCIPHandlingPolicy.get({});
+    if (current !== revision) return;
     progress.step(1, '正在检测 HTTPS、IPv6、HTTP/3 与 UDP');
     const [view, udp] = await Promise.all([
-      send('CHECK', { selection: chosen }), NotmeUDP.probe({ policy: policy.value }),
+      send('CHECK', { navigationId, selection: chosen }), NotmeUDP.probe({ policy: policy.value }),
     ]);
     if (current !== revision) return;
+    if (view.superseded) {
+      progress.finish('本次检查已被更新的检查替代');
+      return;
+    }
     progress.step(2, '正在核实出口地区');
     const updated = await send('UDP', { navigationId: view.navigationId, checkId: view.report.id, selection: chosen, udp });
     if (current === revision) {
+      if (updated.superseded) {
+        progress.finish('本次检查已被更新的检查替代');
+        return;
+      }
       render(updated);
       progress.finish(updated.report.ready ? '检查完成，可以确认访问' : '检查完成，请查看提示', !updated.report.ready);
       $('#network-elapsed').textContent = `用时 ${((performance.now() - started) / 1000).toFixed(1)} 秒`;
@@ -331,19 +434,23 @@ async function check() {
   catch (error) { if (current === revision) { $('#error').textContent = error.message; progress.finish('检查未完成，请重试', true); } }
   finally { if (current === revision) { busy = false; $('#retry').disabled = false; } }
 }
-async function updatePreference(patch, refresh = false) {
+async function updatePreference(patch, { refresh = false, guardDefaultsPatch } = {}) {
   clearInterval(progressTimer); ++progressRun; $('#check-progress').hidden = true;
-  ++revision; $('#confirm').disabled = true; $('#retry').disabled = true; $('#error').textContent = '';
-  preferencesTask = preferencesTask.then(async () => {
-    const snapshot = await api({ type: 'SET_SETTINGS', patch }); settings = snapshot.settings; globalSnapshot = snapshot;
+  const current = ++revision;
+  $('#confirm').disabled = true; $('#retry').disabled = true; $('#error').textContent = '';
+  const write = api({ type: 'SET_SETTINGS', patch, guardDefaultsPatch });
+  preferencesTask = Promise.all([preferencesTask.catch(() => {}), write]).then(async ([, snapshot]) => {
+    settings = snapshot.settings; globalSnapshot = snapshot;
     showInfo(snapshot);
     if (refresh) { globalSnapshot = await api({ type: 'REFRESH' }); showInfo(globalSnapshot); }
   });
   try {
     await preferencesTask;
+    if (current !== revision) return;
     $('#saved').textContent = '设置已保存。';
     await check();
   } catch (error) {
+    if (current !== revision) return;
     $('#error').textContent = error.message; preferencesTask = Promise.resolve(); busy = false; $('#retry').disabled = false;
   }
 }
@@ -358,22 +465,50 @@ function bindPreferences() {
     };
   }
 }
-$('#retry').onclick = () => settingsOnly ? updatePreference({}, true) : check();
+$('#retry').onclick = () => settingsOnly ? updatePreference({}, { refresh: true }) : check();
 $('#preset-spoof').onclick = () => { setSelection(defaults); $('#saved').textContent = ''; check(); };
-$('#preset-native').onclick = () => { setSelection(Object.fromEntries(surfaces.map(({ key }) => [key, false]))); $('#saved').textContent = ''; check(); };
+$('#preset-native').onclick = () => {
+  setSelection(Object.fromEntries(surfaces.map(({ key, choices }) => [key, choices ? 'native' : false])));
+  $('#saved').textContent = '';
+  check();
+};
 $('#save-defaults').onclick = async () => {
   const chosen = selection();
+  if (chosen.identityEnabled && !NotmeIdentity.withUserAgent(globalSnapshot.identityProfile, chosen.customUserAgent)) {
+    $('#error').textContent = NotmeIdentity.USER_AGENT_ERROR;
+    $('#customUserAgent').focus();
+    return;
+  }
+  if (!NotmeEnvironment.webglMetadataReady(chosen)) {
+    $('#error').textContent = '请填写 WebGL 厂商和渲染器。';
+    $(`#${webglFields.find(({ key }) => !chosen[key]).key}`).focus();
+    return;
+  }
   $('#save-defaults').disabled = true;
   await updatePreference({ guardDefaults: chosen });
   if (!$('#error').textContent) $('#saved').textContent = '已保存默认环境；之后打开网站会预选这套开关，仍需检查并确认。';
   $('#save-defaults').disabled = false;
 };
+$('#reset-fingerprint').onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  $('#error').textContent = '';
+  $('#saved').textContent = '';
+  try {
+    await send('RESET_FINGERPRINT');
+    $('#saved').textContent = '已重置随机指纹。下次打开或刷新网页时生效。';
+  } catch (error) {
+    $('#error').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 $('#confirm').onclick = async () => {
-  if (busy || settingsOnly) return;
+  if (busy || settingsOnly || $('#reset-fingerprint').disabled) return;
   $('#error').textContent = '';
   busy = true; $('#confirm').disabled = true; $('#confirm').textContent = '正在进入…';
   let progress;
-  const controls = document.querySelectorAll('#choices input, #choices select, #advanced input, .presets button, #save-defaults, #retry');
+  const controls = document.querySelectorAll('#choices input, #choices select, #choices button, #advanced input, .presets button, #save-defaults, #reset-fingerprint, #retry');
   for (const input of controls) input.disabled = true;
   try {
     const chosen = selection();
@@ -417,12 +552,15 @@ $('#close').onclick = () => chrome.tabs.remove(tabId);
       if (destination) { $('#loading-label').textContent = '正在应用已确认的环境…'; location.replace(destination); return; }
     }
     settingsOnly = view.phase !== 'checking';
+    navigationId = view.navigationId;
   }
   const snapshot = await api({ type: 'GET_STATE' }); settings = snapshot.settings; globalSnapshot = snapshot;
   defaults = NotmeEnvironment.defaultSelection({ ...settings, enabled: true, webrtcProtect: true, guardDefaults: null });
   buildChoices(); bindPreferences(); showInfo(snapshot);
-  setSelection(view?.defaults || NotmeEnvironment.defaultSelection(settings));
-  for (const button of document.querySelectorAll('.presets button, #save-defaults')) button.disabled = false;
+  const draft = settingsOnly ? null : JSON.parse(sessionStorage.getItem(visitSelectionKey));
+  setSelection(draft?.navigationId === navigationId && draft?.selection
+    ? NotmeEnvironment.normalizeSelection(draft.selection, settings) : NotmeEnvironment.defaultSelection(settings));
+  for (const button of document.querySelectorAll('.presets button, #save-defaults, #reset-fingerprint')) button.disabled = false;
   if (settingsOnly) {
     $('#heading').textContent = '设置默认环境。'; $('#eyebrow').textContent = '与访问前的环境选择使用同一页面';
     $('#confirm').hidden = true; $('#diagnostics').hidden = true; $('#retry').textContent = '刷新环境';

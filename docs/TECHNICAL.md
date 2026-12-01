@@ -21,7 +21,7 @@ The extension currently spoofs:
 - default locale for `Intl.DateTimeFormat`, `NumberFormat`, `Collator`, `RelativeTimeFormat`, `PluralRules`, `ListFormat`, `DisplayNames`, `Segmenter`, `DurationFormat`
 - `Number`/`Array`/`BigInt.prototype.toLocaleString`
 - outgoing `Accept-Language` header on all resource types via Chrome `declarativeNetRequest`
-- WebRTC connections disabled on selected Anthropic pages and the two verification hosts (optional); other origins retain native WebRTC
+- WebRTC connections disabled on selected Anthropic pages and the verification hosts (optional); other origins retain native WebRTC
 - timezone + locale inside dedicated Web Workers (optional; see below)
 - CJK font width probing on canvas `measureText` and DOM `getBoundingClientRect`/`getClientRects`/`offsetWidth`/`offsetHeight` (optional; see below)
 - `Function.prototype.toString` (so spoofed functions read as native)
@@ -115,7 +115,7 @@ independent switches. `lib/environment.js` normalizes those choices; only chosen
 location/timezone/language surfaces need geographic profile data. Forced timezones
 use `buildManualOverride` from the cached notme workflow. A selection signature rejects
 outdated checks when the user changes controls during a probe. WebRTC uses
-a constructor guard on Anthropic pages and the two verification hosts. It blocks connections when selected;
+a constructor guard on Anthropic pages and the verification hosts. It blocks connections when selected;
 other origins retain native WebRTC. Old browser-wide control is cleared on startup.
 
 For the first protected document, the gate carries the checked profile in a URL
@@ -208,7 +208,7 @@ profile. Native hint validation and permission checks run first. Unrelated
 high-entropy fields, such as architecture and platform version, are retained.
 
 Identity masking follows the per-visit choice only on Anthropic origins and
-inherited-origin frames. The exact verification hosts `fuck-claude.vercel.app` and `fuck-claude.app` also use per-visit choices; other sites are not injected.
+inherited-origin frames. The exact verification hosts `fuck-claude.vercel.app`, `fuck-claude.app`, and `meowvps.com` also use per-visit choices; other sites are not injected.
 
 DNR rules synchronize `User-Agent`, `Sec-CH-UA`, `Sec-CH-UA-Mobile`,
 `Sec-CH-UA-Platform`, `Sec-CH-UA-Model`, `Sec-CH-UA-Full-Version`, and
@@ -286,7 +286,7 @@ switches can restore any surface to the browser default:
 - **Header.** Per-tab rules modify only requests to the seven protected roots.
   Only explicitly selected language and identity values are applied.
 
-Other sites retain native APIs and headers. The two exact verification hosts
+Other sites retain native APIs and headers. The exact verification hosts
 also enter the per-navigation guard. Static rules 3 and 4 use exact host regexes
 so unrelated Vercel applications and subdomains stay native. Their preflight
 sends no request to the verification host: `claude.ai/cdn-cgi/trace` provides
@@ -307,7 +307,7 @@ extension by a well-known global or attribute.
 
 ## Limitations
 
-- This is browser-surface alignment, not a full anti-fingerprinting system (canvas image/WebGL/audio/screen are untouched; UA/UA-CH masking covers page APIs and identity headers only).
+- Canvas and WebGL readbacks, ClientRects, offline audio results, media device ID aliases, and selection of installed speech voices use a stable seed per hostname and browser profile. WebGL metadata overrides the unmasked vendor and renderer exposed by `WEBGL_debug_renderer_info`. Screen and Worker rendering APIs use native values.
 - Locale inference is heuristic; provider timezone quality depends on the IP geolocation provider.
 - Worker coverage is limited to classic dedicated workers (see above); Shared/Service Workers and Worklets still read the host zone.
 - Font hiding targets width probes; it does not alter canvas *pixel* readback (`toDataURL`/`getImageData`) fingerprints, and DOM probes that set the font via a CSS class rather than inline style are not covered.

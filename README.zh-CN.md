@@ -1,6 +1,6 @@
 # notme
 
-> 让浏览器画像与当前出口 IP 保持一致：地理位置、时区、语言、`Accept-Language` —— 用于确认后的 Anthropic / Claude 页面及指定的两个检测站。
+> 让浏览器画像与当前出口 IP 保持一致：地理位置、时区、语言、`Accept-Language` —— 用于确认后的 Anthropic / Claude 页面及指定检测站。
 
 notme 是一个 Chrome Manifest V3 扩展，适合使用代理、VPN、远程桌面、跨区出口节点的人。它解决的问题不是“换 IP”，而是“换了 IP 之后，浏览器仍然暴露出另一个地区的环境”。
 
@@ -14,7 +14,7 @@ notme 是一个 Chrome Manifest V3 扩展，适合使用代理、VPN、远程桌
 | --- | --- |
 | 一天内复用已确认环境 | 同一标签页、同一域名确认后 24 小时内刷新或跳转直接沿用，不因刷新延长；新标签页、换域名、设置变化和浏览器重启重新检查。 |
 | 按项选择伪装或系统默认 | 位置、时区、语言与请求头、设备标识、字体、Web Worker、WebRTC 分别选择；位置还可选“不提供位置”，默认不提供坐标。可保存下次访问的预选。 |
-| 限定网站、标签页独立 | 仅在确认后的 Anthropic / Claude 和两个指定检测站应用所选环境，不修改其他网站的语言、时区等信息；不同标签页互不覆盖。 |
+| 限定网站、标签页独立 | 仅在确认后的 Anthropic / Claude 和指定检测站应用所选环境，不修改其他网站的语言、时区等信息；不同标签页互不覆盖。 |
 | 出口与协议诊断 | 阶段进度条显示当前步骤与耗时；网络检查置顶，分别显示目标站、Cloudflare 测试站、UDP 与 IPv6 出口。HTTP/3 按实际协议验证；回落到 HTTP/2 仍显示测试站观察到的 IP。IPv6 单独探测。 |
 | 最近 10 次 IP 记录 | 按实际检测域名保留最近 10 次访问的有效出口 IP 和时间，可展开查看，重启后保留；同次访问重检不重复计数。 |
 | 醒目的 IP 变化提醒 | 本次出口与上次不同，页面顶部用橙色提示框分别显示上次、本次 IP。变化本身不阻止访问，地区限制仍生效。 |
@@ -23,15 +23,15 @@ notme 是一个 Chrome Manifest V3 扩展，适合使用代理、VPN、远程桌
 | 兼容第三方出口检测 | 放行保护域名精确 `/cdn-cgi/trace` 路径的 HTTPS GET / fetch 请求。普通网页的其他请求被拦截时，图标与系统通知提醒；点击后检查目标出口，审核来源和目标域名，可分别选择伪装语言与浏览器标识请求头，确认后回原页面重试。伪装需按需授权来源网站访问权限；只修改当前标签页发往已审核域名的请求头，不改来源页面的 JavaScript 环境、请求正文或网络出口。授权仅当前页面有效，刷新、离开或关闭即撤销，每个目标域名只提醒一次。实时提醒适用于“加载已解压扩展”。 |
 | 固定扩展 ID | 更新时覆盖原目录并重新加载，保持扩展身份与已保存配置。 |
 
-两个指定检测站为 `fuck-claude.vercel.app` 与 `fuck-claude.app`，进入前统一检测 `claude.ai` 的出口，确认后仍进入原检测站。记录与提醒针对诊断接口看到的**客户端出口 IP**，不是网站服务器 IP；IP 记录仅保存在本机。延迟警告默认 **1500 ms**，可在高级设置调整。
+指定检测站为 `fuck-claude.vercel.app`、`fuck-claude.app` 与 `meowvps.com`，进入前统一检测 `claude.ai` 的出口，确认后仍进入原检测站。记录与提醒针对诊断接口看到的**客户端出口 IP**，不是网站服务器 IP；IP 记录仅保存在本机。延迟警告默认 **1500 ms**，可在高级设置调整。
 
 ## Anthropic 访问前检查
 
 首次打开 Anthropic 网址，先进入本地环境选择页。可以选择 **使用 notme 伪装**、**全部使用系统默认**，也可以逐项自定义。静态规则提前拦截正式 HTML 和子资源；检查全部通过后，还需要你点击 **确认并访问**。同一标签页、同一域名确认后 24 小时内刷新与跳转沿用本次环境；新标签页、换域名、设置变化、浏览器重启或到期后重新检查。切换代理后，点击保护页面上的扩展图标立即重新检查。
 
-工具栏图标和访问前检查现在打开同一个中文页面：七项环境开关与时区选择在一起，网络检查置顶，目标站、Cloudflare 测试站、UDP 和 IPv6 分成四张卡片，出口 IP、地区、实际协议与延迟清楚分行显示；正文使用 16 px 中文无衬线字体，高级设置默认收起。HTTP/2 回退也显示 Cloudflare 测试站看到的出口 IP 与地区，HTTP/3 状态只显示一次。查 IP 服务继续参与地区检查，不再单独占一行。时区、延迟阈值、定位精度、刷新间隔和可选 Token 修改后自动保存，并重新检查；点击 **保存为默认** 可记住当前七项选择，用于下一次 Anthropic / Claude 访问和指定检测站。保存配置不会代替访问确认。延迟警告阈值默认 1500 ms；升级时仅将旧默认值 500 ms 迁移一次，其他已保存的阈值保留。
+工具栏图标和访问前检查现在打开同一个中文页面：环境开关与时区选择在一起，网络检查置顶，目标站、Cloudflare 测试站、UDP 和 IPv6 分成四张卡片，出口 IP、地区、实际协议与延迟清楚分行显示；正文使用 16 px 中文无衬线字体，高级设置默认收起。HTTP/2 回退也显示 Cloudflare 测试站看到的出口 IP 与地区，HTTP/3 状态只显示一次。查 IP 服务继续参与地区检查，不再单独占一行。时区、延迟阈值、定位精度、刷新间隔和可选 Token 修改后自动保存，并重新检查；默认设置页的随机开关自动保存。检查通过后点击 **确认并访问**，会先把本次选择保存为以后访问 Anthropic / Claude 和指定检测站的默认环境，再进入网站。点击 **保存为默认** 可以只保存。刷新尚未确认的访问页会恢复本标签页的选择。延迟警告阈值默认 1500 ms；升级时仅将旧默认值 500 ms 迁移一次，其他已保存的阈值保留。
 
-覆盖 `anthropic.com`、`claude.ai`、`claude.com`、`claude.app`、`claudeusercontent.com`、`claudemcpcontent.com`、`claude.site` 及它们的所有子域。`fuck-claude.vercel.app` 与 `fuck-claude.app` 首次进入先选择本次环境，再确认进入；同标签同域适用 24 小时有效期，七项开关独立生效，无需先保存默认配置。确认前不会请求这两个检测站，改用 `claude.ai/cdn-cgi/trace` 检测 Claude 出口，并结合第三方 IP、UDP 与 HTTP/3 诊断准备环境，界面明确标注 `claude.ai`。只匹配这两个完整域名，其他网站和 Vercel 应用保持原生环境。
+覆盖 `anthropic.com`、`claude.ai`、`claude.com`、`claude.app`、`claudeusercontent.com`、`claudemcpcontent.com`、`claude.site` 及它们的所有子域。`fuck-claude.vercel.app`、`fuck-claude.app` 与 `meowvps.com` 首次进入先选择本次环境，再确认进入；同标签同域适用 24 小时有效期，各项开关独立生效，无需先保存默认配置。确认前不会请求这些检测站，改用 `claude.ai/cdn-cgi/trace` 检测 Claude 出口，并结合第三方 IP、UDP 与 HTTP/3 诊断准备环境，界面明确标注 `claude.ai`。只匹配这些完整域名，其他网站和 Vercel 应用保持原生环境。
 
 每次检查向实际目标域名的 `/cdn-cgi/trace` 发起三次不带 Cookie 的 HTTPS 请求，并检查第三方测试站、查 IP 服务和允许执行的 STUN 探测。**地区限制只有中国大陆（`CN`）与香港（`HK`）：目标站、Cloudflare 协议测试、默认查 IP 服务和 STUN 的有效检测发现这两个地区的 IP 都禁止访问。** 下述独立 IPv6 可用性检查仅作提示。出口 IP 不同可能由分流产生，只作信息说明，不判定异常；地区未知显示未确认，不冒充已验证。纯延迟警告不会阻止访问。自动伪装仍需要目标 IP 的可用地理数据，系统默认无需伪装数据。检查完成后 15 秒内确认直接使用本次结果；超过 15 秒自动复查所有来源，拦截项发现限制地区仍会禁止访问，允许地区的出口变化会更新本次环境。设置或选择改变会使旧检查失效；切换代理线路后请手动重新检查。
 
@@ -119,12 +119,12 @@ flowchart LR
 | navigator 语言 | 本机语言 | 根据国家码 + 时区推断 |
 | 浏览器 / 设备品牌 | UA、UA-CH 中的国产浏览器标识和设备型号 | 显示普通 Chrome/Chromium 品牌，隐藏设备型号，并同步 `User-Agent` 与相关 Client Hints 请求头；按本次 Anthropic / Claude 或检测站访问的选择生效 |
 | Intl 默认 locale | 本机 locale | `DateTimeFormat`/`NumberFormat`/`Collator`/`RelativeTimeFormat`/`PluralRules`/`ListFormat`/`DisplayNames`/`Segmenter`/`DurationFormat` + `Number`/`Array`/`BigInt.toLocaleString` 全部一致 |
-| Accept-Language | 本机请求头语言，且仅主/子框架和 XHR 生效 | 修改已确认的 Anthropic 目标及两个检测站请求，覆盖**所有**资源类型（图片/字体/脚本/beacon 等） |
+| Accept-Language | 本机请求头语言，且仅主/子框架和 XHR 生效 | 修改已确认的 Anthropic 目标及指定检测站请求，覆盖**所有**资源类型（图片/字体/脚本/beacon 等） |
 | WebRTC IP | 可能绕过代理泄露真实 IP | 仅在目标网站禁用 WebRTC 连接，其他网站保持默认；会影响本站依赖 WebRTC 的音视频功能 |
 | 反检测 | `Function.prototype.toString` 可拆穿伪装，`data-notme` 属性残留在 DOM | 伪装函数对 `fn.toString()` 与 `Function.prototype.toString.call(fn)` 都显示 native；payload 改用 `window.postMessage` 传递，不写入 DOM；捕获后立即删除 `window.GeoMirrorTZ` 全局,页面无从探测 |
 | **Anthropic 页面** | —— | 七个保护主域及所有子域先选择环境、检查网络，再确认访问；各项可单独选择伪装或系统默认 |
 
-脚本在七个 Anthropic 主域及其子域、上述两个检测站运行。其他网站保持原生环境；Web Worker 伪装仍为可选功能，默认关闭。
+脚本在七个 Anthropic 主域及其子域、上述检测站运行。其他网站保持原生环境；Web Worker 伪装仍为可选功能，默认关闭。
 
 WebRTC 保护仅在选定网站禁用连接，不再修改浏览器全局策略。
 
@@ -135,7 +135,7 @@ notme 会检测当前可见的 **出口 IP**，根据这个 IP 派生出一个�
 1. 伪装 HTML5 地理位置：`navigator.geolocation`（返回真正的 `GeolocationPosition`）
 2. 伪装地理位置权限：`navigator.permissions.query({ name: "geolocation" })`（返回真正的 `PermissionStatus`）
 3. 伪装整个 `Date` 本地时间面：`getTimezoneOffset` + 所有本地 getter/setter + `toString`/`toDateString`/`toTimeString` + `toLocale*` + 数字构造函数 + 无偏移量 `Date.parse` + `Date()` 函数调用
-4. 伪装 Intl 默认时区：`Intl.DateTimeFormat().resolvedOptions().timeZone`
+4. 为 `Intl.DateTimeFormat` 和 `Temporal.Now` 应用所选默认时区。
 5. 伪装浏览器语言：`navigator.language` / `navigator.languages`
 6. 伪装 Intl 默认 locale：`DateTimeFormat`/`NumberFormat`/`Collator`/`RelativeTimeFormat`/`PluralRules`/`ListFormat`/`DisplayNames`/`Segmenter`/`DurationFormat` 及 `Number`/`Array`/`BigInt.toLocaleString`
 7. 伪装 HTTP 语言请求头：`Accept-Language`（覆盖所有资源类型）
@@ -225,7 +225,7 @@ Edge 支持 notme 用到的所有 `chrome.*` API（`declarativeNetRequest`、`al
 
 ## 验证效果
 
-在已确认的 Anthropic 页面控制台检查这些值；上述两个检测站按本次确认的配置伪装，其他检测站显示系统原生环境：
+在已确认的 Anthropic 页面控制台检查这些值；上述检测站按本次确认的配置伪装，其他检测站显示系统原生环境：
 
 ```js
 navigator.language
@@ -283,8 +283,8 @@ cd tools/claude-tz && bash install.sh          # macOS / Linux / WSL（zsh/bash/
 | `alarms` | 定时刷新出口 IP。 |
 | `declarativeNetRequest` | 设置 outgoing `Accept-Language`、`User-Agent` 和身份 Client Hints 请求头，不读取请求正文。 |
 | `privacy` | 读取现有策略用于 UDP 诊断，并释放旧版留下的浏览器全局 WebRTC 控制。新保护仅在目标页面生效。 |
-| 限定站点的内容脚本 | 在七个保护主域及子域、指定的两个检测站和继承其 origin 的框架中应用所选环境。 |
-| 限定的主机权限 | 仅访问 Anthropic 目标、指定的两个检测站和已列出的诊断服务。 |
+| 限定站点的内容脚本 | 在七个保护主域及子域、指定检测站和继承其 origin 的框架中应用所选环境。 |
+| 限定的主机权限 | 仅访问 Anthropic 目标、指定检测站和已列出的诊断服务。 |
 
 ## 如果你不想安装这个扩展
 
@@ -320,15 +320,15 @@ cd tools/claude-tz && bash install.sh          # macOS / Linux / WSL（zsh/bash/
 这些在旧版本中都是真实存在的漏洞，现已修复：
 
 - **`Date` 自相矛盾**：旧版只伪装了 `getTimezoneOffset()` 和 `Intl.DateTimeFormat`，`new Date().getHours()`、`.toString()`（会显示 `… GMT+0800 (China Standard Time)`）、`.toLocaleString()`、`Number.prototype.toLocaleString` 以及大部分 `Intl.*` 仍然泄露本机时区/语言 —— 一行交叉校验就能拆穿。现在整个 `Date` 本地时间面和所有与 locale 相关的 `Intl` 构造函数都按出口 IP 时区计算。
-- **`Accept-Language` 实际没生效**：`declarativeNetRequest` 的 `modifyHeaders` 需要对访问站点的主机权限，而旧 manifest 只列了 IP 接口域名，所以规则在真实网站上被跳过。现在主机权限限定在 Anthropic、两个检测站和诊断服务，且规则覆盖**所有**资源类型（旧版只覆盖主/子框架和 XHR，图片/字体/脚本/beacon 仍泄露真实语言）。
+- **`Accept-Language` 实际没生效**：`declarativeNetRequest` 的 `modifyHeaders` 需要对访问站点的主机权限，而旧 manifest 只列了 IP 接口域名，所以规则在真实网站上被跳过。现在主机权限限定在 Anthropic、指定检测站和诊断服务，且规则覆盖**所有**资源类型（旧版只覆盖主/子框架和 XHR，图片/字体/脚本/beacon 仍泄露真实语言）。
 - **`Intl.DateTimeFormat` 丢弃时区**：无 locale 路径存在一个位置参数 bug，导致仅开时区伪装、关语言伪装时泄露本机时区。已修复。
-- **WebRTC 可能绕过代理泄露真实 IP**：现在按所选配置在 Anthropic 页面和两个检测站禁用 WebRTC 连接。
+- **WebRTC 可能绕过代理泄露真实 IP**：现在按所选配置在 Anthropic 页面和指定检测站禁用 WebRTC 连接。
 - **反检测**：`Function.prototype.toString.call(fn)` 曾会返回 wrapper 源码；payload 曾以 `<html data-notme>` 明文留在 DOM；`permissions.query` 曾返回普通对象。均已修复。
 - **不透明来源框架**：`about:blank` / `srcdoc` / `data:` / `blob:` 子框架现在也会被 patch（`match_origin_as_fallback`）。
 
 ## 局限（如实说明）
 
-- notme 提升位置/时区/语言和浏览器/设备信号的一致性，**不是**完整反指纹系统。Canvas 像素、WebGL、音频和屏幕信息没有修改；字体保护只覆盖宽度探测。浏览器/设备伪装覆盖页面 API 和身份请求头，不改变真实浏览器内核、硬件、TLS 指纹或 Worker 内的 JavaScript 品牌信息。
+- Canvas 和 WebGL 像素读回、ClientRects、WebGL 厂商与渲染器、AudioContext、媒体设备 ID 和 Speech Voices 可分别开启，默认关闭。随机值按浏览器配置和网站域名固定，点击「重置指纹」后在下次打开或刷新网页时更新。音频调整覆盖离线渲染结果，语音从浏览器的现有列表中选取。屏幕、TLS、Worker 内的绘图与浏览器标识使用原生值，字体保护覆盖宽度探测。
 - IP 地理位置本身是近似值；住宅坐标是附近的合理点，不是你的真实地址。
 - 语言推断是启发式的，因为 IP provider 不知道用户真实语言。
 - **Worker 覆盖是部分的。** 经典专用 Web Worker 现在会被伪装(通过 "Spoof in Web Workers" 开关),但 **Shared Worker、Service Worker、Worklet 以及模块(module)worker 仍读取本机时区/语言** —— 内容脚本无法在不破坏它们的前提下 patch 这些作用域。

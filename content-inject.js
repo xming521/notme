@@ -36,6 +36,8 @@
 (function () {
   const TZ = window.GeoMirrorTZ || null;
   const Identity = window.NotmeIdentity || null;
+  const Fingerprint = window.NotmeFingerprint;
+  delete window.NotmeFingerprint;
   const nativeIdentity = Identity ? Identity.fromNavigator(navigator) : null;
   try { delete window.NotmeIdentity; } catch (_) {}
   // Remove the shared global immediately after capturing it, so a page can't
@@ -50,7 +52,7 @@
   try {
     const host = location.hostname || new URL(window.origin).hostname;
     ON_ANTHROPIC = /(^|\.)(anthropic\.com|claude\.ai|claude\.com|claude\.app|claudeusercontent\.com|claudemcpcontent\.com|claude\.site)\.?$/i.test(host);
-    ON_VERIFICATION = /^(fuck-claude\.vercel\.app|fuck-claude\.app)\.?$/i.test(host);
+    ON_VERIFICATION = /^(fuck-claude\.vercel\.app|fuck-claude\.app|meowvps\.com)\.?$/i.test(host);
   } catch (_) {}
   if (!ON_ANTHROPIC && !ON_VERIFICATION) return;
 
@@ -107,7 +109,9 @@
     } catch (_) {}
   }
   if (cache?.guardSelection && cache.geoMode !== 'blocked' && !cache.enabled && !cache.tzEnabled && !cache.langEnabled
-    && !cache.identityEnabled && !cache.fontEnabled && !cache.workerEnabled && !cache.webrtcProtect) return;
+    && !cache.identityEnabled && !cache.fontEnabled && !cache.workerEnabled && !cache.webrtcProtect
+    && !Fingerprint?.isActive(cache)
+    && cache.dntMode !== 'off' && cache.dntMode !== 'on') return;
   let readyResolve;
   const ready = new Promise((r) => { readyResolve = r; });
   if (cache) readyResolve();
@@ -746,6 +750,30 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Temporal uses the engine's time zone independently of Date and Intl wrappers.
+  function installTemporalNow(readTimezone, make = (name, length, method) => ({ [name](...args) {
+    return method.apply(this, args);
+  } })[name]) {
+    const now = globalThis.Temporal?.Now;
+    if (!now) return;
+    const timeZoneId = now.timeZoneId;
+    if (typeof timeZoneId === 'function') {
+      now.timeZoneId = make('timeZoneId', timeZoneId.length, function (...args) {
+        return readTimezone() ?? timeZoneId.apply(this, args);
+      });
+    }
+    for (const name of ['zonedDateTimeISO', 'plainDateTimeISO', 'plainDateISO', 'plainTimeISO']) {
+      const native = now[name];
+      if (typeof native !== 'function') continue;
+      now[name] = make(name, native.length, function (...args) {
+        const timezone = readTimezone();
+        if (timezone && args[0] === undefined) args[0] = timezone;
+        return native.apply(this, args);
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Web Worker timezone/locale spoofing. Content scripts don't run in worker
   // scopes, so a fingerprinter reads the real timezone/locale from inside a
   // Worker. We wrap the Worker constructor and load a small bootstrap (via a
@@ -832,6 +860,7 @@
     if (typeof Worker === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL || typeof Blob === 'undefined') return;
     const RealWorker = Worker;
     const patchSrc = realFnToString.call(GM_WORKER_PATCH);
+    const temporalSrc = realFnToString.call(installTemporalNow);
     // A CSP that omits blob: (e.g. `script-src 'self'`) blocks a blob worker
     // ASYNCHRONOUSLY — the constructor doesn't throw, so a try/catch can't catch
     // it and the worker would silently die. So we never take the blob path until
@@ -867,6 +896,7 @@
         // (self.location is the blob URL). self.location reads and dynamic import()
         // still can't be rebased — hence this feature is opt-in/experimental.
         const boot =
+          (cfg.tz ? '(' + temporalSrc + ')(()=>' + JSON.stringify(cfg.tz) + ');\n' : '') +
           '(' + patchSrc + ')(' + JSON.stringify(cfg) + ');\n' +
           '(function(){var b=' + JSON.stringify(abs) + ';' +
           'var i=self.importScripts;if(i){self.importScripts=function(){var a=[].map.call(arguments,function(u){try{return new URL(u,b).href}catch(e){return u}});return i.apply(self,a);};}' +
@@ -893,8 +923,30 @@
   // the relevant toggle is on, so installing at document_start is safe.
   // ---------------------------------------------------------------------------
   installTimezone();
+  installTemporalNow(() => tzActive() ? cache.timezone : null, makeMethod);
   installLocale();
+  const navigatorPrototype = Object.getPrototypeOf(navigator);
+  const dntDescriptor = Object.getOwnPropertyDescriptor(navigatorPrototype, 'doNotTrack');
+  if (dntDescriptor?.configurable && dntDescriptor.get && (!cache || cache.dntMode === 'on' || cache.dntMode === 'off')) {
+    Object.defineProperty(navigatorPrototype, 'doNotTrack', {
+      ...dntDescriptor,
+      get: makeMethod('get doNotTrack', 0, function () {
+        const nativeValue = dntDescriptor.get.call(this);
+        if (cache?.dntMode === 'on') return '1';
+        if (cache?.dntMode === 'off') return null;
+        return nativeValue;
+      }),
+    });
+  }
   installFontProtection();
+  let fingerprintInstalled = false;
+  function installFingerprint() {
+    if (!fingerprintInstalled && Fingerprint?.isActive(cache)) {
+      Fingerprint.install(() => cache, makeMethod);
+      fingerprintInstalled = true;
+    }
+  }
+  installFingerprint();
   if (typeof Reflect !== 'undefined' && Reflect.construct) { installDateConstructor(); installWorkerPatch(); }
 
   // ---------------------------------------------------------------------------
@@ -912,6 +964,7 @@
       cache = { ...cache, ...next };
       if (cache && (cache.tzEnabled || cache.langEnabled) && readyResolve) { readyResolve(); readyResolve = null; }
     }
+    installFingerprint();
     Object.keys(watchHandlers).forEach((id) => { try { watchHandlers[id](); } catch (_) {} });
   }
   // A self-postMessage only reaches this frame's own listeners, so the MARK tag

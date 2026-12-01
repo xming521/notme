@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "notme",
-  "version": "1.8.18",
+  "version": "1.8.22",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx8m4hr45KNVCzoMPazFrmfvwRLO7k1123FqzLv4WcMkzEeD/kCq/tddkmVXi2fsT1gTJfg/aok5S06icg6hiuP9TmAfm11+hBPxX4t7MPkMLuiVm1oAuz7U0/142EPia2dLDBugbxN5+NZ4qIy1Tu9SFaF0vbVXEJPMgBV7G+1NCKj6HCFdYUQrH4yui3MXWo9wklUgK8AJyIVQFfJGynL1CAL3mWTnMzYQK5vXD02ohUfl6LGsfTmPhGP0Fu3wHUuSgpUYD4IG/2dnW5pzbs8r8OBHZNa1Ttl9Sazi4i36kvEcNdSaBGLGupvELfyowyhoi+tuqZkfaXWkJO/mOXwIDAQAB",
-  "description": "Choose native or spoofed browser signals before each Anthropic visit; align location, timezone, language and browser identity.",
+  "description": "Choose native or spoofed browser signals before visiting protected sites; align location, timezone, language and browser identity.",
   "minimum_chrome_version": "119",
   "permissions": [
     "storage",
@@ -35,7 +35,8 @@
     "https://cloudflare-quic.com/*",
     "https://api6.ipify.org/*",
     "*://fuck-claude.vercel.app/*",
-    "*://fuck-claude.app/*"
+    "*://fuck-claude.app/*",
+    "*://meowvps.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -71,11 +72,13 @@
         "*://*.claudemcpcontent.com/*",
         "*://*.claude.site/*",
         "*://fuck-claude.vercel.app/*",
-        "*://fuck-claude.app/*"
+        "*://fuck-claude.app/*",
+        "*://meowvps.com/*"
       ],
       "js": [
         "lib/timezone.js",
         "lib/identity.js",
+        "lib/fingerprint.js",
         "content-inject.js"
       ],
       "world": "MAIN",
@@ -93,7 +96,8 @@
         "*://*.claudemcpcontent.com/*",
         "*://*.claude.site/*",
         "*://fuck-claude.vercel.app/*",
-        "*://fuck-claude.app/*"
+        "*://fuck-claude.app/*",
+        "*://meowvps.com/*"
       ],
       "js": [
         "content-bridge.js"

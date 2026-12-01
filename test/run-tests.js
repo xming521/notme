@@ -3,6 +3,8 @@
 
 const assert = require('assert');
 const path = require('path');
+const fs = require('node:fs');
+const vm = require('node:vm');
 
 const TZ = require(path.join(__dirname, '..', 'lib', 'timezone.js'));
 const Locale = require(path.join(__dirname, '..', 'lib', 'locale.js'));
@@ -189,11 +191,43 @@ test('IP providers parse timezone fields without discarding location fields', ()
   }).timezone, 'Europe/London');
 });
 
+test('speech fingerprint profiles filter real voices per language and retain the default', () => {
+  const voices = [
+    { lang: 'en-US', name: 'Default', voiceURI: 'default-english', default: true },
+    { lang: 'en-US', name: 'Other', voiceURI: 'other-english', default: false },
+    { lang: 'fr-FR', name: 'First', voiceURI: 'first-french', default: false },
+    { lang: 'fr-FR', name: 'Second', voiceURI: 'second-french', default: false },
+  ];
+  const profile = { speechVoices: true, fingerprintSeed: 42 };
+  const context = vm.createContext({ voices, profile });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'lib', 'fingerprint.js'), 'utf8'), context);
+  vm.runInContext(`
+    class SpeechSynthesis { getVoices() { return voices; } }
+    globalThis.SpeechSynthesis = SpeechSynthesis;
+    globalThis.speechSynthesis = new SpeechSynthesis();
+    NotmeFingerprint.install(() => profile, (name, length, method) => method);
+  `, context);
+  const available = () => Array.from(vm.runInContext('speechSynthesis.getVoices()', context));
+  const chosen = available();
+  eq(chosen.map(voice => voice.lang), ['en-US', 'fr-FR']);
+  assert.equal(chosen[0], voices[0]);
+  assert(voices.includes(chosen[1]));
+  eq(available(), chosen);
+  const alternatives = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    profile.fingerprintSeed = seed;
+    alternatives.add(available()[1]);
+  }
+  assert.equal(alternatives.size, 2);
+  profile.speechVoices = false;
+  eq(available(), voices);
+});
+
 test('manifest includes timezone helper before MAIN-world injector', () => {
   const manifest = require(path.join(__dirname, '..', 'manifest.json'));
   const mainScript = manifest.content_scripts.find((script) => script.world === 'MAIN');
   assert(mainScript, 'MAIN world content script is missing');
-  eq(mainScript.js, ['lib/timezone.js', 'lib/identity.js', 'content-inject.js']);
+  eq(mainScript.js, ['lib/timezone.js', 'lib/identity.js', 'lib/fingerprint.js', 'content-inject.js']);
   assert(manifest.permissions.includes('declarativeNetRequest'), 'DNR permission is required for Accept-Language');
 });
 

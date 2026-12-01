@@ -22,6 +22,6 @@
     <dl id="environment-info"></dl>
   </details>
   <p id="error" role="alert"></p><p id="saved" role="status"></p>
-  <div class="actions"><button id="confirm" disabled>确认并访问</button><button id="retry" class="secondary" disabled>重新检查</button><button id="save-defaults" class="secondary" disabled>保存为默认</button><button id="close" class="secondary">关闭标签页</button></div>
-  <footer id="scope">用于 Anthropic / Claude 和两个 Fuck Claude 检测站。首次检查并确认后，同一标签页、同一域名 24 小时内沿用本次环境；保存为默认只用于下次预选。</footer>
-</main><script src="lib/environment.js"></script><script src="lib/tzdata.js"></script><script src="lib/udp.js"></script><script src="gate.js"></script></body></html>
+  <div class="actions"><button id="confirm" disabled>确认并访问</button><button id="retry" class="secondary" disabled>重新检查</button><button id="save-defaults" class="secondary" disabled>保存为默认</button><button id="reset-fingerprint" class="secondary" disabled>重置指纹</button><button id="close" class="secondary">关闭标签页</button></div>
+  <footer id="scope">用于 Anthropic / Claude 和两个 Fuck Claude 检测站。确认并访问时会把本次选择保存为下次默认。同一标签页、同一域名在 24 小时内可沿用已确认的环境。</footer>
+</main><script src="lib/environment.js"></script><script src="lib/identity.js"></script><script src="lib/tzdata.js"></script><script src="lib/udp.js"></script><script src="gate.js"></script></body></html>

@@ -17,10 +17,46 @@ const traffic = [];
 const policies = new Map();
 const results = [];
 const font = await readFile(execFileSync('fc-match', ['-f', '%{file}', 'DejaVu Sans'], { encoding: 'utf8' }));
+function readFingerprint() {
+  const createCanvas = () => Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
+  const canvas = createCanvas();
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgb(70, 110, 150)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const pixels = Array.from(ctx.getImageData(0, 0, 8, 8).data);
+  const crop = Array.from(ctx.getImageData(2, 1, 2, 1).data);
+  function readGL(kind) {
+    const canvas = createCanvas();
+    const gl = canvas.getContext(kind, { preserveDrawingBuffer: true });
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    gl.clearColor(70 / 255, 110 / 255, 150 / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const bytes = new Uint8Array(8 * 8 * 4);
+    gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    return {
+      pixels: Array.from(bytes), output: canvas.toDataURL(), masked: gl.getParameter(gl.VENDOR),
+      vendor: gl.getParameter(debug.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
+    };
+  }
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:10px;top:20px;width:120px;height:40px';
+  document.body.append(el);
+  const range = document.createRange();
+  range.selectNode(el);
+  const rect = el.getBoundingClientRect();
+  const rects = el.getClientRects();
+  const result = { pixels, crop, output: canvas.toDataURL(), webgl: readGL('webgl'), webgl2: readGL('webgl2'),
+    rect: rect.toJSON(), elementRect: rects[0].toJSON(), rangeRect: range.getClientRects()[0].toJSON(),
+    nativeObjects: rect instanceof DOMRect && rects instanceof DOMRectList && rects.item(0) === rects[0] };
+  el.remove();
+  return result;
+}
 const server = createServer({ key: await readFile(join(temporary, 'key.pem')), cert: await readFile(join(temporary, 'cert.pem')) }, (request, response) => {
   const host = request.headers.host;
   const url = new URL(request.url, `https://${host}`);
-  traffic.push({ host, path: url.pathname, cookie: request.headers.cookie || '', language: request.headers['accept-language'] || '', ua: request.headers['user-agent'] || '' });
+  traffic.push({ host, path: url.pathname, cookie: request.headers.cookie || '', language: request.headers['accept-language'] || '',
+    ua: request.headers['user-agent'] || '', dnt: request.headers.dnt,
+    uaBrands: request.headers['sec-ch-ua'], uaFullVersion: request.headers['sec-ch-ua-full-version'] });
   response.setHeader('Cache-Control', url.pathname === '/cached' ? 'public, max-age=3600' : 'no-store');
   const policy = policies.get(host) || {};
   if (host === 'outside.test' && url.pathname === '/oauth-redirect') {
@@ -59,7 +95,8 @@ const server = createServer({ key: await readFile(join(temporary, 'key.pem')), c
   } else if (url.pathname === '/fixture.ttf') {
     response.setHeader('Content-Type', 'font/ttf'); response.setHeader('Access-Control-Allow-Origin', '*'); response.end(font);
   } else if (url.pathname === '/worker.js') {
-    response.setHeader('Content-Type', 'text/javascript'); response.end('self.postMessage({zone:Intl.DateTimeFormat().resolvedOptions().timeZone,language:navigator.language});');
+    response.setHeader('Content-Type', 'text/javascript');
+    response.end('self.postMessage({zone:Intl.DateTimeFormat().resolvedOptions().timeZone,language:navigator.language,temporalZone:globalThis.Temporal?.Now.timeZoneId()??null});');
   } else if (url.pathname === '/sw.js') {
     response.setHeader('Content-Type', 'text/javascript');
     response.end(`self.addEventListener('install',e=>e.waitUntil((async()=>{
@@ -68,9 +105,12 @@ const server = createServer({ key: await readFile(join(temporary, 'key.pem')), c
   } else {
     response.setHeader('Content-Type', 'text/html');
     response.end(`<!doctype html><html><head><link rel="icon" href="data:,"><script>
-      window.first={language:navigator.language,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,ua:navigator.userAgent,hash:location.hash};
+      window.first={language:navigator.language,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,ua:navigator.userAgent,hash:location.hash,dnt:navigator.doNotTrack};
+      window.first.temporalZone = globalThis.Temporal?.Now.timeZoneId() ?? null;
       window.addEventListener('pageshow',e=>document.documentElement.dataset.persisted=e.persisted);
-      </script><script src="https://${Network.protectedHost(`https://${host}/`) ? 'assets.claude.ai' : 'assets.outside.test'}/asset.js"></script></head><body><h1 id="formal">FORMAL CONTENT</h1></body></html>`);
+      </script><script src="https://${Network.protectedHost(`https://${host}/`) ? 'assets.claude.ai' : 'assets.outside.test'}/asset.js"></script></head><body><h1 id="formal">FORMAL CONTENT</h1>
+      ${url.pathname === '/fingerprint-test' ? `<script>window.readFingerprint = ${readFingerprint.toString()}; window.firstFingerprint = window.readFingerprint();</script>` : ''}
+      </body></html>`);
   }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -127,7 +167,9 @@ try {
     executablePath: await executable(), headless: true, viewport: { width: 1100, height: 1050 },
     locale: 'zh-CN', timezoneId: 'Asia/Shanghai', geolocation: { latitude: 31.23, longitude: 121.47 },
     ignoreDefaultArgs: ['--disable-back-forward-cache'],
-    args: ['--no-sandbox', '--ignore-certificate-errors', `--proxy-server=http://127.0.0.1:${proxy.address().port}`],
+    args: ['--no-sandbox', '--ignore-certificate-errors', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+      '--use-fake-device-for-media-stream',
+      `--proxy-server=http://127.0.0.1:${proxy.address().port}`],
   };
   context = await chromium.launchPersistentContext(join(temporary, 'profile'), options);
   const seed = await context.newPage(); await seed.goto('https://cached.claude.ai/seed');
@@ -151,6 +193,7 @@ try {
   control = await context.newPage(); await control.goto(`chrome-extension://${id}/gate.html?settings`);
   await context.grantPermissions(['geolocation']);
   const original = await control.evaluate(() => ({ language: navigator.language, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ua: navigator.userAgent }));
+  const originalTemporalZone = await control.evaluate(() => globalThis.Temporal?.Now.timeZoneId() ?? null);
   const send = (message) => control.evaluate(message => chrome.runtime.sendMessage(message), message);
   const wait = async (predicate) => {
     for (let i = 0; i < 200; i++) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -208,6 +251,7 @@ try {
     await wait(async()=>await page.evaluate(()=>window.assetLoaded===true));
     assert.deepEqual(await page.evaluate(()=>({language:navigator.language,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,ua:navigator.userAgent})),original);
     assert.deepEqual(await page.evaluate(()=>({language:window.first.language,zone:window.first.zone,ua:window.first.ua})),original);
+    assert.equal(await page.evaluate(() => window.first.temporalZone), originalTemporalZone);
     const target=new URL(url);const header=traffic.findLast(item=>item.host===target.hostname&&item.path===target.pathname);
     assert.ok(header.language.startsWith(original.language));assert.equal(header.ua,original.ua);
     assert.deepEqual(await location(page),{lat:31.23,lon:121.47});
@@ -226,11 +270,331 @@ try {
   assert.match(await control.locator('#environment-info').textContent(),/第三方查 IP 服务.*不代表 Anthropic/);
   assert.equal(await control.locator('#confirm').isVisible(), false);
   assert.equal(await control.locator('#advanced').evaluate(node => node.open), false);
-  assert.equal(await control.locator('#choices input:checked').count(), 7);
+  assert.equal(await control.locator('#choices input:checked').count(), 15);
   assert.equal(await worker.evaluate(() => chrome.action.onClicked.hasListener(openEnvironmentPage)), true);
   await worker.evaluate(() => openEnvironmentPage({url:'https://outside.test/'}));
   assert.equal((await context.pages().filter(page => page.url().endsWith('gate.html?settings'))).length, 1);
-  pass('工具栏入口与默认设置使用合并页面，七项选择完整，高级设置默认收起，重复点击复用标签页');
+  pass('工具栏入口与默认设置使用合并页面，十五项选择完整，高级设置默认收起，重复点击复用标签页');
+
+  const choiceRadio = (page, label, mode) => page.getByRole('radio', { name: `${label}：${mode}`, exact: true });
+  await control.evaluate(() => {
+    for (const key of ['canvasNoise', 'webglNoise', 'rectNoise']) {
+      document.querySelector(`input[name="${key}"][value="spoof"]`).click();
+    }
+  });
+  await control.reload();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  for (const label of ['Canvas', 'WebGL 图像', 'ClientRects']) {
+    assert.equal(await choiceRadio(control, label, '随机').isChecked(), true);
+  }
+  const pendingSelection = await context.newPage();
+  await openGate(pendingSelection, 'https://claude.ai/pending-environment');
+  assert.equal(await choiceRadio(pendingSelection, 'Canvas', '随机').isChecked(), true);
+  await pendingSelection.evaluate(() => {
+    document.querySelector('input[name="canvasNoise"][value="native"]').click();
+    document.querySelector('input[name="speechVoices"][value="spoof"]').click();
+  });
+  await pendingSelection.reload();
+  await wait(async () => await pendingSelection.locator('#retry').isEnabled());
+  assert.equal(await choiceRadio(pendingSelection, 'Canvas', '关闭').isChecked(), true);
+  assert.equal(await choiceRadio(pendingSelection, 'Speech Voices', '随机').isChecked(), true);
+  assert.equal(await pendingSelection.locator('#confirm').isEnabled(), true);
+  assert.equal(await pendingSelection.locator('#formal').count(), 0);
+  const newVisit = await context.newPage();
+  await openGate(newVisit, 'https://claude.ai/new-environment');
+  assert.equal(await choiceRadio(newVisit, 'Canvas', '随机').isChecked(), true);
+  assert.equal(await choiceRadio(newVisit, 'Speech Voices', '关闭').isChecked(), true);
+  await pendingSelection.close();
+  await newVisit.close();
+  const resetGuardDefaults = () => send({ type: 'SET_SETTINGS', patch: { guardDefaults: null } });
+  await resetGuardDefaults();
+  await control.reload();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  pass('随机开关自动保存，访问确认页刷新恢复本次选择，其他访问仍使用默认');
+
+  const overlapPage = await context.newPage();
+  await openGate(overlapPage, 'https://claude.ai/overlapping-checks');
+  const overlapTabId = await overlapPage.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+  await worker.evaluate(tabId => {
+    const probeHost = NotmeNetwork.probeHost;
+    const message = NotmeGuard.message;
+    const reportError = console.error;
+    const overlap = { release: [], outcomes: [], errors: [] };
+    globalThis.overlap = overlap;
+    NotmeNetwork.probeHost = (host, ...args) => {
+      const probe = probeHost(host, ...args);
+      if (host !== 'claude.ai' || overlap.release.length >= 2) return probe;
+      return new Promise(resolve => overlap.release.push(() => resolve(probe)));
+    };
+    NotmeGuard.message = async (request, sender) => {
+      if (request.type !== 'NOTME_GUARD_CHECK' || request.tabId !== tabId) return message(request, sender);
+      try {
+        const value = await message(request, sender);
+        overlap.outcomes.push(value.superseded ? 'superseded' : 'completed');
+        return value;
+      } catch (error) {
+        overlap.outcomes.push('failed');
+        throw error;
+      }
+    };
+    console.error = (...args) => {
+      if (args[0] === 'notme gate:') overlap.errors.push(args[1]?.message);
+      reportError(...args);
+    };
+    overlap.restore = () => {
+      NotmeNetwork.probeHost = probeHost;
+      NotmeGuard.message = message;
+      console.error = reportError;
+    };
+  }, overlapTabId);
+  await choiceRadio(overlapPage, 'Canvas', '随机').check();
+  await wait(() => worker.evaluate(() => overlap.release.length === 1));
+  await choiceRadio(overlapPage, 'Canvas', '关闭').check();
+  await wait(() => worker.evaluate(() => overlap.release.length === 2));
+  await choiceRadio(overlapPage, 'Canvas', '随机').check();
+  await wait(async () => await overlapPage.locator('#confirm').isEnabled());
+  await worker.evaluate(() => overlap.release.forEach(release => release()));
+  await wait(() => worker.evaluate(() => overlap.outcomes.length === 3));
+  assert.deepEqual(await worker.evaluate(() => [...overlap.outcomes].sort()), ['completed', 'superseded', 'superseded']);
+  assert.deepEqual(await worker.evaluate(() => overlap.errors), []);
+  assert.equal(await overlapPage.locator('#error').textContent(), '');
+  assert.equal(await overlapPage.locator('#formal').count(), 0);
+  await worker.evaluate(() => { overlap.restore(); delete globalThis.overlap; });
+  await select(overlapPage, 'ClientRects', '随机');
+  assert.equal((await send({ type: 'GET_STATE' })).settings.guardDefaults, null);
+  await confirm(overlapPage);
+  const confirmedDefaults = (await send({ type: 'GET_STATE' })).settings.guardDefaults;
+  assert.equal(confirmedDefaults.canvasNoise, true);
+  assert.equal(confirmedDefaults.rectNoise, true);
+  traffic.length = 0;
+  await overlapPage.reload().catch(() => {});
+  await overlapPage.locator('#formal').waitFor();
+  assert.equal(traffic.some(request => request.path === '/cdn-cgi/trace'), false);
+  const confirmedVisit = await context.newPage();
+  await openGate(confirmedVisit, 'https://claude.ai/confirmed-defaults');
+  assert.equal(await choiceRadio(confirmedVisit, 'Canvas', '随机').isChecked(), true);
+  assert.equal(await choiceRadio(confirmedVisit, 'ClientRects', '随机').isChecked(), true);
+  await confirmedVisit.close();
+  await overlapPage.close();
+  await resetGuardDefaults();
+  pass('快速切换回同一个选项时，最后一次检查独立完成，过期结果没有报错或覆盖结果');
+  pass('确认并访问自动保存本次选择。原标签页刷新复用已确认环境，新标签页预选保存的开关');
+
+  const uaInput = control.getByRole('textbox', { name: 'User-Agent', exact: true });
+  const automaticUA = await uaInput.getAttribute('placeholder');
+  assert.match(automaticUA, / Chrome\/\d+(?:\.\d+){3} Safari\/537\.36$/);
+  await uaInput.fill('invalid User-Agent');
+  await uaInput.blur();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  await control.locator('#save-defaults').click();
+  assert.match(await control.locator('#error').textContent(), /请输入与自动值格式相同的 User-Agent/);
+  await control.getByRole('button', { name: '填入自动值', exact: true }).click();
+  assert.equal(await uaInput.inputValue(), automaticUA);
+  const customUA = automaticUA.replace(/ Chrome\/\d+(?:\.\d+){3} /, ' Chrome/141.2.3.4 ');
+  await uaInput.fill(customUA);
+  await uaInput.blur();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  await control.locator('#save-defaults').click();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  const uaPage = await context.newPage();
+  await openGate(uaPage, 'https://claude.ai/user-agent');
+  assert.equal(await uaPage.getByRole('textbox', { name: 'User-Agent', exact: true }).inputValue(), customUA);
+  traffic.length = 0;
+  await confirm(uaPage);
+  assert.equal(await uaPage.evaluate(() => window.first.ua), customUA);
+  const hints = await uaPage.evaluate(() => navigator.userAgentData.getHighEntropyValues(['uaFullVersion', 'fullVersionList']));
+  assert.equal(hints.uaFullVersion, '141.2.3.4');
+  assert.deepEqual(hints.fullVersionList.map(brand => brand.version), ['141.2.3.4', '141.2.3.4']);
+  const expectedBrands = hints.brands.map(({ brand, version }) => JSON.stringify(brand) + ';v=' + JSON.stringify(version)).join(', ');
+  for (const request of [traffic.find(item => item.host === 'claude.ai' && item.path === '/user-agent'),
+    traffic.find(item => item.host === 'assets.claude.ai' && item.path === '/asset.js')]) {
+    assert.equal(request.ua, customUA);
+    assert.equal(request.uaBrands, expectedBrands);
+    assert.equal(request.uaFullVersion, '"141.2.3.4"');
+  }
+  await verifyOrdinary(uaPage, 'https://outside.test/after-user-agent');
+  await uaPage.close();
+  await send({ type: 'SET_SETTINGS', patch: { guardDefaults: null } });
+  await control.reload();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  pass('自定义 User-Agent 可保存，首个脚本、UA-CH 和请求头使用同一个版本');
+
+  assert.equal(await control.getByRole('radio', { name: 'Do Not Track：关闭', exact: true }).isChecked(), true);
+  const dntPage = await context.newPage();
+  await openGate(dntPage, 'https://claude.ai/dnt-on');
+  assert.equal(await dntPage.getByRole('radio', { name: 'Do Not Track：关闭', exact: true }).isChecked(), true);
+  await preset(dntPage, '全部使用系统默认');
+  await select(dntPage, 'Do Not Track', '开启');
+  traffic.length = 0;
+  await confirm(dntPage);
+  assert.equal(await dntPage.evaluate(() => window.first.dnt), '1');
+  assert.equal(traffic.find(item => item.host === 'claude.ai' && item.path === '/dnt-on').dnt, '1');
+  assert.equal(traffic.find(item => item.host === 'assets.claude.ai' && item.path === '/asset.js').dnt, '1');
+  await dntPage.goto('https://outside.test/dnt-native');
+  assert.equal(await dntPage.evaluate(() => window.first.dnt), null);
+  assert.equal(traffic.find(item => item.host === 'outside.test' && item.path === '/dnt-native').dnt, undefined);
+  await dntPage.close();
+  await resetGuardDefaults();
+  pass('Do Not Track 默认关闭，单独开启时首个页面脚本和本站请求均读到 1');
+
+  const mediaPage = await context.newPage();
+  await context.grantPermissions(['geolocation', 'camera', 'microphone'], { origin: 'https://claude.ai' });
+  const readAudio = page => page.evaluate(async () => {
+    const audio = new OfflineAudioContext(1, 128, 44100);
+    const source = audio.createConstantSource();
+    source.offset.value = 0.5;
+    source.connect(audio.destination);
+    source.start();
+    const complete = new Promise(resolve => audio.addEventListener('complete',
+      event => resolve(Array.from(event.renderedBuffer.getChannelData(0))), { once: true }));
+    const result = await audio.startRendering();
+    return { readback: Array.from(result.getChannelData(0)), event: await complete };
+  });
+  const readCamera = page => page.evaluate(async () => {
+    const info = (await navigator.mediaDevices.enumerateDevices()).find(device => device.kind === 'videoinput');
+    return { id: info.deviceId, jsonId: info.toJSON().deviceId, label: info.label, native: info instanceof MediaDeviceInfo };
+  });
+  const selectCamera = (page, id) => page.evaluate(async id => {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id } } });
+    const track = stream.getVideoTracks()[0];
+    try {
+      const selected = track.getSettings().deviceId;
+      const constraint = track.getConstraints().deviceId.exact;
+      await track.applyConstraints({ advanced: [{ deviceId: { exact: [id] }, width: { ideal: 320 } }] });
+      const advanced = track.getConstraints().advanced[0];
+      return { selected, constraint, advancedId: advanced.deviceId, width: advanced.width };
+    } finally {
+      track.stop();
+    }
+  }, id);
+  await openGate(mediaPage, 'https://claude.ai/media-fingerprint');
+  for (const label of ['AudioContext', '媒体设备', 'Speech Voices']) {
+    assert.equal(await mediaPage.getByRole('radio', { name: `${label}：关闭`, exact: true }).isChecked(), true);
+  }
+  await confirm(mediaPage);
+  const nativeAudio = await readAudio(mediaPage);
+  const nativeCamera = await readCamera(mediaPage);
+  assert.ok(nativeCamera.id && nativeCamera.label);
+  await openGate(mediaPage, 'https://claude.ai/media-fingerprint');
+  for (const label of ['AudioContext', '媒体设备', 'Speech Voices']) await select(mediaPage, label, '随机');
+  await confirm(mediaPage);
+  const randomizedAudio = await readAudio(mediaPage);
+  const randomizedCamera = await readCamera(mediaPage);
+  assert.notDeepEqual(randomizedAudio.readback, nativeAudio.readback);
+  assert.deepEqual(randomizedAudio.event, randomizedAudio.readback);
+  assert.notEqual(randomizedCamera.id, nativeCamera.id);
+  assert.equal(randomizedCamera.jsonId, randomizedCamera.id);
+  assert.equal(randomizedCamera.label, nativeCamera.label);
+  assert.equal(randomizedCamera.native, true);
+  assert.deepEqual(await selectCamera(mediaPage, randomizedCamera.id),
+    { selected: randomizedCamera.id, constraint: randomizedCamera.id, advancedId: randomizedCamera.id, width: { ideal: 320 } });
+  await mediaPage.reload();
+  await mediaPage.locator('#formal').waitFor();
+  assert.deepEqual(await selectCamera(mediaPage, randomizedCamera.id),
+    { selected: randomizedCamera.id, constraint: randomizedCamera.id, advancedId: randomizedCamera.id, width: { ideal: 320 } });
+  assert.deepEqual(await readAudio(mediaPage), randomizedAudio);
+  await control.getByRole('button', { name: '重置指纹', exact: true }).click();
+  await control.getByRole('status').filter({ hasText: '已重置随机指纹' }).waitFor();
+  await mediaPage.reload();
+  await mediaPage.locator('#formal').waitFor();
+  assert.notDeepEqual((await readAudio(mediaPage)).readback, randomizedAudio.readback);
+  assert.notEqual((await readCamera(mediaPage)).id, randomizedCamera.id);
+  await mediaPage.close();
+  await resetGuardDefaults();
+  pass('离线音频采样和媒体设备 ID 按站点保持稳定，摄像头 ID 在重开后可选中，重置后两者更新');
+
+  const fingerprintControls = [['Canvas', '随机'], ['WebGL 图像', '随机'], ['ClientRects', '随机'], ['WebGL 元数据', '自定义']];
+  for (const [label] of fingerprintControls) {
+    assert.equal(await control.getByRole('radio', { name: `${label}：关闭`, exact: true }).isChecked(), true);
+  }
+  const fingerprintPage = await context.newPage();
+  await fingerprintPage.goto('https://outside.test/fingerprint-test');
+  const nativeFingerprint = await fingerprintPage.evaluate(() => window.firstFingerprint);
+  const readCanvasBlobs = page => page.evaluate(async () => {
+    const html = Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
+    const offscreen = new OffscreenCanvas(8, 8);
+    for (const canvas of [html, offscreen]) {
+      const context = canvas.getContext('2d');
+      context.fillStyle = 'rgb(70, 110, 150)';
+      context.fillRect(0, 0, 8, 8);
+    }
+    const blobs = await Promise.all([new Promise(resolve => html.toBlob(resolve)), offscreen.convertToBlob()]);
+    return Promise.all(blobs.map(async blob => Array.from(new Uint8Array(await blob.arrayBuffer()))));
+  });
+  const nativeBlobs = await readCanvasBlobs(fingerprintPage);
+  assert.ok(nativeFingerprint?.webgl2.vendor);
+  for (const [label, mode] of fingerprintControls) await select(control, label, mode);
+  await control.locator('#save-defaults').click();
+  assert.match(await control.locator('#error').textContent(), /请填写 WebGL 厂商和渲染器/);
+  await control.getByRole('button', { name: '填入当前值' }).click();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  assert.equal(await control.locator('#webglVendor').inputValue(), nativeFingerprint.webgl2.vendor);
+  await control.locator('#webglVendor').fill('Test Vendor');
+  await control.locator('#webglRenderer').fill('Test Renderer');
+  await control.locator('#webglRenderer').blur();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  await control.locator('#save-defaults').click();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  await openGate(fingerprintPage, 'https://claude.ai/fingerprint-test');
+  assert.equal(await fingerprintPage.locator('#webglRenderer').inputValue(), 'Test Renderer');
+  await confirm(fingerprintPage);
+  const protectedFingerprint = await fingerprintPage.evaluate(() => window.firstFingerprint);
+  assert.notDeepEqual(protectedFingerprint.pixels, nativeFingerprint.pixels);
+  assert.notEqual(protectedFingerprint.output, nativeFingerprint.output);
+  assert.deepEqual(protectedFingerprint.crop, protectedFingerprint.pixels.slice((8 + 2) * 4, (8 + 4) * 4));
+  for (const kind of ['webgl', 'webgl2']) {
+    assert.notDeepEqual(protectedFingerprint[kind].pixels, nativeFingerprint[kind].pixels);
+    assert.notEqual(protectedFingerprint[kind].output, nativeFingerprint[kind].output);
+    assert.equal(protectedFingerprint[kind].masked, nativeFingerprint[kind].masked);
+    assert.equal(protectedFingerprint[kind].vendor, 'Test Vendor');
+    assert.equal(protectedFingerprint[kind].renderer, 'Test Renderer');
+  }
+  assert.notDeepEqual(protectedFingerprint.rect, nativeFingerprint.rect);
+  assert.deepEqual(protectedFingerprint.rect, protectedFingerprint.elementRect);
+  assert.deepEqual(protectedFingerprint.rect, protectedFingerprint.rangeRect);
+  assert.equal(protectedFingerprint.nativeObjects, true);
+  const protectedBlobs = await readCanvasBlobs(fingerprintPage);
+  for (let i = 0; i < nativeBlobs.length; i++) assert.notDeepEqual(protectedBlobs[i], nativeBlobs[i]);
+  assert.deepEqual(await readCanvasBlobs(fingerprintPage), protectedBlobs);
+  assert.deepEqual(await fingerprintPage.evaluate(() => window.readFingerprint()), protectedFingerprint);
+  const readFingerprintSeed = () => control.evaluate(async () => (await chrome.storage.local.get('fingerprintSeed')).fingerprintSeed);
+  const originalFingerprintSeed = await readFingerprintSeed();
+  assert.ok(originalFingerprintSeed);
+  await fingerprintPage.reload();
+  await fingerprintPage.locator('#formal').waitFor();
+  assert.deepEqual(await fingerprintPage.evaluate(() => window.firstFingerprint), protectedFingerprint);
+  const checkedFingerprintPage = await context.newPage();
+  await openGate(checkedFingerprintPage, 'https://claude.ai/fingerprint-test');
+  assert.equal(await readFingerprintSeed(), originalFingerprintSeed);
+  await control.getByRole('button', { name: '重置指纹', exact: true }).click();
+  await control.getByRole('status').filter({ hasText: '已重置随机指纹' }).waitFor();
+  const resetFingerprintSeed = await readFingerprintSeed();
+  assert.notEqual(resetFingerprintSeed, originalFingerprintSeed);
+  assert.deepEqual(await fingerprintPage.evaluate(() => window.readFingerprint()), protectedFingerprint);
+  await confirm(checkedFingerprintPage);
+  const resetFingerprint = await checkedFingerprintPage.evaluate(() => window.firstFingerprint);
+  assert.notDeepEqual(resetFingerprint.pixels, protectedFingerprint.pixels);
+  assert.notDeepEqual(resetFingerprint.webgl2.pixels, protectedFingerprint.webgl2.pixels);
+  assert.notDeepEqual(resetFingerprint.rect, protectedFingerprint.rect);
+  assert.equal(resetFingerprint.webgl2.vendor, protectedFingerprint.webgl2.vendor);
+  assert.equal(resetFingerprint.webgl2.renderer, protectedFingerprint.webgl2.renderer);
+  await fingerprintPage.reload();
+  await fingerprintPage.locator('#formal').waitFor();
+  assert.deepEqual(await fingerprintPage.evaluate(() => window.firstFingerprint), resetFingerprint);
+  assert.equal(await readFingerprintSeed(), resetFingerprintSeed);
+  await checkedFingerprintPage.close();
+  pass('重置前反复访问使用同一个指纹，重置后已打开页面保留旧值，刷新和已完成检查的页面使用新值');
+  await fingerprintPage.goto('https://outside.test/fingerprint-test');
+  assert.deepEqual(await fingerprintPage.evaluate(() => window.firstFingerprint), nativeFingerprint);
+  await openGate(fingerprintPage, 'https://claude.ai/fingerprint-test');
+  await preset(fingerprintPage, '全部使用系统默认');
+  await confirm(fingerprintPage);
+  assert.deepEqual(await fingerprintPage.evaluate(() => window.firstFingerprint), nativeFingerprint);
+  await fingerprintPage.close();
+  await send({ type: 'SET_SETTINGS', patch: { guardDefaults: null } });
+  await control.reload();
+  await wait(async () => await control.locator('#retry').isEnabled());
+  pass('四项环境开关可保存，首个脚本和刷新读到稳定的修改值，系统默认和普通网站继续使用原值');
 
   const offline = await context.newPage();
   await openGate(offline, 'https://cached.claude.ai/reopen');
@@ -241,6 +605,7 @@ try {
   await offline.goto('https://outside.test/seed');
   assert.ok((await offline.evaluate(() => caches.keys())).includes('unrelated'));
   await offline.close();
+  await resetGuardDefaults();
   pass('已有 Service Worker 离线页面回到检查页，清除目标离线缓存并保留 Cookie、本地数据和其他站点缓存');
 
   page = await context.newPage();
@@ -269,13 +634,33 @@ try {
   pass('检查完成 15 秒内确认直接进入，不重复 HTTPS 或 UDP 探测，后台恢复后属性顺序变化不会误报环境变化');
   const first = await page.evaluate(() => window.first);
   assert.equal(first.language, 'en-US'); assert.equal(first.zone, 'America/Los_Angeles'); assert.equal(first.hash, '#original');
+  assert.equal(first.temporalZone, originalTemporalZone === null ? null : first.zone);
+  if (originalTemporalZone !== null) {
+    assert.deepEqual(await page.evaluate(() => {
+      const zone = 'America/Los_Angeles';
+      const before = Temporal.Now.zonedDateTimeISO(zone);
+      const local = Temporal.Now.zonedDateTimeISO();
+      const plainDateTime = Temporal.Now.plainDateTimeISO();
+      const plainDate = Temporal.Now.plainDateISO();
+      const plainTime = Temporal.Now.plainTimeISO();
+      const after = Temporal.Now.zonedDateTimeISO(zone);
+      return {
+        zone: local.timeZoneId,
+        explicit: Temporal.Now.zonedDateTimeISO('Asia/Tokyo').timeZoneId,
+        plainDateTime: Temporal.PlainDateTime.compare(before.toPlainDateTime(), plainDateTime) <= 0
+          && Temporal.PlainDateTime.compare(plainDateTime, after.toPlainDateTime()) <= 0,
+        plainDate: [before.toPlainDate(), after.toPlainDate()].some(date => date.equals(plainDate)),
+        plainTime: [before.hour, after.hour].includes(plainTime.hour),
+      };
+    }), { zone: 'America/Los_Angeles', explicit: 'Asia/Tokyo', plainDateTime: true, plainDate: true, plainTime: true });
+  }
   assert.ok(!first.ua.includes('HeadlessChrome'));
   assert.equal(formalRequests().find(item => item.path === '/page').language, 'en-US,en;q=0.9');
   assert.ok(await page.evaluate(() => window.assetLoaded));
   assert.equal(await rtc(page),'NotAllowedError');
   assert.equal(await page.evaluate(()=>{try{new RTCPeerConnection.prototype.constructor({iceServers:[]});return 'allowed';}catch(error){return error.name;}}),'NotAllowedError');
   assert.notEqual((await control.evaluate(()=>chrome.privacy.network.webRTCIPHandlingPolicy.get({}))).levelOfControl,'controlled_by_this_extension');
-  pass('点击确认后才加载网站；第一个内联脚本已获得正确时区、语言与标识，HTTP 头同步');
+  pass('点击确认后首个内联脚本取得正确时区、语言与标识，Temporal 默认时区一致，HTTP 头同步');
   assert.deepEqual(await deniedLocation(page),{get:1,watch:1,permission:'denied'});
   assert.equal(traffic.some(item=>/overpass|maps\.mail|api\.bigdatacloud/.test(item.host)),false);
   const blank=await page.evaluateHandle(()=>{const frame=document.createElement('iframe');document.body.append(frame);return frame.contentWindow;});
@@ -399,7 +784,7 @@ try {
     assert.deepEqual(await deniedLocation(verification),{get:1,watch:1,permission:'denied'});
     const widths=await fontWidths(verification);assert.equal(widths.custom,widths.generic);
   }
-  pass('两个检测站先选择并确认本次环境，确认前对检测站零请求，首个脚本及请求头已使用伪装');
+  pass('指定检测站先选择并确认本次环境，确认前对检测站零请求，首个脚本及请求头已使用伪装');
 
   traffic.length=0;await worker.evaluate(()=>{Date.originalNow=Date.now;Date.now=()=>Date.originalNow()+86400001;});await verification.reload();
   await wait(async()=>verification.url().startsWith(`chrome-extension://${id}/gate.html`)&&await verification.locator('#retry').isEnabled());
@@ -409,10 +794,11 @@ try {
   assert.deepEqual(await location(verification),{lat:31.23,lon:121.47});
   assert.deepEqual(await workerProfile(verification),baselineWorker);assert.equal(await rtc(verification),'allowed');
   const nativeWidths=await fontWidths(verification);assert.notEqual(nativeWidths.custom,nativeWidths.generic);
-  assert.ok(traffic.findLast(item=>item.host==='fuck-claude.app'&&item.path==='/verification-choice').language.startsWith(original.language));
+  assert.ok(traffic.findLast(item=>item.host===Network.verificationHost(verification.url())&&item.path==='/verification-choice').language.startsWith(original.language));
   await worker.evaluate(()=>{Date.now=Date.originalNow;});
   pass('检测站超过一天后刷新重新选择，全部系统默认保留首个脚本、GPS、Worker、字体、WebRTC 和请求头的原生值');
 
+  await resetGuardDefaults();
   traffic.length=0;await openGate(verification,'https://fuck-claude.app/verification-mixed');
   await select(verification,'语言与请求头','系统默认');await select(verification,'后台脚本（Web Worker）','伪装');
   assert.equal(formalRequests().length,0);await confirm(verification);
@@ -420,18 +806,18 @@ try {
   assert.equal((await verification.evaluate(()=>window.first)).zone,'America/Los_Angeles');
   assert.ok(traffic.findLast(item=>item.host==='fuck-claude.app'&&item.path==='/verification-mixed').language.startsWith(original.language));
   await workerProfile(verification);await wait(async()=>(await workerProfile(verification)).zone==='America/Los_Angeles');
-  pass('进入检测站前逐项选择，语言用系统默认而时区及 Worker 伪装，本次选择无需保存默认');
+  pass('进入检测站前逐项选择，语言用系统默认，时区和 Worker 使用所选环境');
 
   const secondVerification=await context.newPage();traffic.length=0;
   await openGate(secondVerification,'https://fuck-claude.vercel.app/verification-independent');
-  assert.equal(await secondVerification.locator('input[name="langEnabled"][value="spoof"]').isChecked(),true);
+  assert.equal(await secondVerification.locator('input[name="langEnabled"][value="native"]').isChecked(),true);
   await preset(secondVerification,'全部使用系统默认');await confirm(secondVerification);
   assert.equal((await secondVerification.evaluate(()=>window.first)).zone,original.zone);
   assert.equal(await verification.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone),'America/Los_Angeles');
   await send({type:'SET_SETTINGS',patch:{guardDefaults:Object.fromEntries(['enabled','tzEnabled','langEnabled','identityEnabled','fontEnabled','workerEnabled','webrtcProtect'].map(key=>[key,false]))}});
   assert.equal(await verification.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone),'America/Los_Angeles');
   await send({type:'SET_SETTINGS',patch:{guardDefaults:null}});await secondVerification.close();await verification.close();
-  pass('检测站标签页各用本次配置，不覆盖默认或其他标签页，修改默认也不覆盖已确认环境');
+  pass('各检测站继承已保存的默认选择，已有标签页保留各自确认的环境');
 
   policies.set('reallyfreegeoip.org',{country:'CN',ip:'203.0.113.99'});
   const blockedVerification=await context.newPage();traffic.length=0;
@@ -541,7 +927,7 @@ try {
   traffic.length = 0; await openGate(another, 'https://claude.ai/native');
   await preset(another, '全部使用系统默认');
   assert.equal(formalRequests().length, 0);
-  assert.equal(await another.locator('#choices input[value="native"]:checked').count(), 7);
+  assert.equal(await another.locator('#choices input[value="native"]:checked').count(), 15);
   await confirm(another);
   assert.deepEqual(await another.evaluate(() => ({ language:window.first.language, zone:window.first.zone, ua:window.first.ua })), original);
   const nativeHeaders = formalRequests().find(item => item.path === '/native');
@@ -563,7 +949,11 @@ try {
 
   const cases = [
     ['地理位置', async page => assert.deepEqual(await location(page), {lat:31.23,lon:121.47})],
-    ['时区', async page => assert.equal((await page.evaluate(() => window.first)).zone, original.zone)],
+    ['时区', async page => {
+      const first = await page.evaluate(() => window.first);
+      assert.equal(first.zone, original.zone);
+      assert.equal(first.temporalZone, originalTemporalZone);
+    }],
     ['语言与请求头', async page => {
       assert.equal((await page.evaluate(() => window.first)).language, original.language);
       assert.equal(formalRequests().at(0).language, nativeHeaders.language);
@@ -577,6 +967,7 @@ try {
     ['IP 防泄漏（WebRTC）', async page => assert.equal(await rtc(page),'allowed')],
   ];
   for (const [label, verify] of cases) {
+    await resetGuardDefaults();
     traffic.length = 0; await openGate(another, 'https://claude.ai/mixed');
     await select(another, label, '系统默认');
     assert.equal(formalRequests().length, 0); await confirm(another); await verify(another);
@@ -586,10 +977,12 @@ try {
     if (label !== '浏览器与设备标识') assert.ok(!first.ua.includes('HeadlessChrome'));
     pass(`单独将${label}设为系统默认，其他伪装仍生效`);
   }
+  await resetGuardDefaults();
   await openGate(another, 'https://claude.ai/worker-spoof');
   await select(another, '后台脚本（Web Worker）', '伪装'); await confirm(another);
   await workerProfile(another); await another.waitForTimeout(200);
-  assert.deepEqual(await workerProfile(another), { zone:'America/Los_Angeles',language:'en-US' });
+  assert.deepEqual(await workerProfile(another), { zone:'America/Los_Angeles',language:'en-US',
+    temporalZone: originalTemporalZone === null ? null : 'America/Los_Angeles' });
   const hiddenFont = await fontWidths(another); assert.equal(hiddenFont.custom, hiddenFont.generic);
   pass('主动开启 Worker 伪装后使用所选时区语言；字体伪装能隐藏已加载的地区字体');
 
@@ -788,12 +1181,15 @@ try {
   pass('查 IP 服务的无效地址不触发大陆封禁，其他有效来源仍可完成检查');
 
   traffic.length=0;await openGate(another,'https://claude.ai/confirm-third-party-region');
+  const defaultsBeforeFailedConfirm = (await send({ type: 'GET_STATE' })).settings.guardDefaults;
+  await select(another, 'Canvas', '随机');
   policies.set(Network.HTTP3_TEST_HOST,{protocol:'http/2',country:'HK',ip:'203.0.113.99'});
   await ageCheck(another);
   await another.getByRole('button',{name:'确认并访问',exact:true}).click();
   await another.locator('#error').getByText('检测到中国大陆 / 香港出口，禁止访问；请重新检查').waitFor();
   assert.equal(await another.locator('#confirm').isEnabled(),false);
   assert.equal(formalRequests().length,0);
+  assert.deepEqual((await send({ type: 'GET_STATE' })).settings.guardDefaults, defaultsBeforeFailedConfirm);
   policies.delete(Network.HTTP3_TEST_HOST);
   pass('确认时重复检查全部来源，第三方出口在确认前变成香港会被拦截');
 
@@ -856,7 +1252,7 @@ try {
   await wait(async () => (await another.locator('#saved').innerText()).includes('已保存默认环境') && await another.locator('#retry').isEnabled());
   const remembered=await context.newPage();traffic.length=0;
   await openGate(remembered,'https://claude.ai/remembered');
-  assert.equal(await remembered.locator('#choices input[value="native"]:checked').count(),7);
+  assert.equal(await remembered.locator('#choices input[value="native"]:checked').count(),15);
   assert.equal(formalRequests().length,0);await confirm(remembered);
   assert.deepEqual(await remembered.evaluate(() => ({language:window.first.language,zone:window.first.zone,ua:window.first.ua})),original);
   await preset(another,'使用 notme 伪装');
@@ -927,6 +1323,10 @@ try {
     await cp(resolve(file),join(relocated,file),{recursive:true});
   }
   await context.close();
+  const preferencesPath = join(temporary, 'profile', 'Default', 'Preferences');
+  const chromiumPreferences = JSON.parse(await readFile(preferencesPath, 'utf8'));
+  chromiumPreferences.enable_do_not_track = true;
+  await writeFile(preferencesPath, JSON.stringify(chromiumPreferences));
   context=await chromium.launchPersistentContext(join(temporary,'profile'),{
     ...options,args:[...options.args,`--disable-extensions-except=${relocated}`,`--load-extension=${relocated}`],
   });
@@ -935,6 +1335,7 @@ try {
     || await context.waitForEvent('serviceworker',{predicate:worker=>worker.url().startsWith('chrome-extension:')});
   assert.equal(new URL(movedWorker.url()).hostname,id);
   control=await context.newPage();await control.goto(`chrome-extension://${id}/gate.html?settings`);
+  assert.deepEqual((await send({type:'GET_STATE'})).settings.guardDefaults,savedDefaults);
   for(let i=0;i<recoveryURLs.length;i++){
     traffic.length=0;const page=await context.newPage();await page.goto(recoveryURLs[i]);
     await wait(async()=>await page.locator('#retry').isEnabled());
@@ -948,7 +1349,8 @@ try {
   pass('浏览器重启后恢复多个检查页的完整网址，重新检查确认前零正式请求');
   assert.ok(await control.evaluate(async()=> (await chrome.storage.local.get('targetExitRecords')).targetExitRecords['claude.ai']?.[0]?.ip));
   const movedSettings=(await send({type:'GET_STATE'})).settings;
-  assert.equal(movedSettings.accuracyM,45);assert.deepEqual(movedSettings.guardDefaults,savedDefaults);
+  assert.equal(await readFingerprintSeed(), resetFingerprintSeed);
+  assert.equal(movedSettings.accuracyM,45);
   assert.equal((await control.evaluate(()=>chrome.declarativeNetRequest.getDynamicRules())).some(rule=>[9001,9002,9003,9004,9005,19000,19001].includes(rule.id)),false);
   assert.notEqual((await control.evaluate(()=>chrome.privacy.network.webRTCIPHandlingPolicy.get({}))).levelOfControl,'controlled_by_this_extension');
   const restored=await context.newPage();await verifyOrdinary(restored,'https://outside.test/after-upgrade');await restored.close();
@@ -956,12 +1358,27 @@ try {
   const movedPage=await context.newPage();traffic.length=0;
   await openGate(movedPage,'https://claude.ai/relocated');
   assert.equal(await movedPage.locator('input[name="identityEnabled"][value="native"]').isChecked(),true);
+  assert.equal(await movedPage.getByRole('radio', { name: 'Do Not Track：关闭', exact: true }).isChecked(), true);
   assert.equal(formalRequests().length,0);await confirm(movedPage);
   assert.equal((await movedPage.evaluate(()=>window.first)).zone,'America/Los_Angeles');
   assert.equal((await movedPage.evaluate(()=>window.first)).ua,original.ua);
   pass('换目录加载保持固定 ID、定位精度与默认选择；新目录的访问拦截和确认流程正常');
   await verifyOrdinary(movedPage,'https://outside.test/leave-anthropic');
   pass('同一标签页从 Anthropic 转到普通网站，主请求和页面都恢复原生语言、时区及设备');
+  assert.equal(await movedPage.evaluate(() => window.first.dnt), '1');
+  assert.equal(traffic.find(item => item.host === 'outside.test' && item.path === '/leave-anthropic').dnt, '1');
+  await openGate(movedPage, 'https://claude.ai/dnt-off');
+  await preset(movedPage, '全部使用系统默认');
+  await select(movedPage, 'Do Not Track', '关闭');
+  await confirm(movedPage);
+  assert.equal(await movedPage.evaluate(() => window.first.dnt), null);
+  assert.equal(traffic.find(item => item.host === 'claude.ai' && item.path === '/dnt-off').dnt, undefined);
+  await openGate(movedPage, 'https://claude.ai/dnt-system');
+  await preset(movedPage, '全部使用系统默认');
+  await confirm(movedPage);
+  assert.equal(await movedPage.evaluate(() => window.first.dnt), '1');
+  assert.equal(traffic.find(item => item.host === 'claude.ai' && item.path === '/dnt-system').dnt, '1');
+  pass('Chrome 原生开启 DNT 时，NotMe 关闭覆盖请求头和页面值，系统默认沿用 Chrome');
 
   await mkdir('test-results', { recursive: true });
   await writeFile('test-results/browser-guard.json', JSON.stringify({ browser: context.browser()?.version(), results, count: results.length }, null, 2));

@@ -40,10 +40,32 @@ async function getSettings() {
   return { ...DEFAULT_SETTINGS, ...(settings || {}) };
 }
 
-async function saveSettings(patch) {
-  const next = { ...(await getSettings()), ...patch };
-  await chrome.storage.local.set({ settings: next });
-  return next;
+let settingsWrite = Promise.resolve();
+function saveSettings(patch, guardDefaultsPatch) {
+  const work = settingsWrite.then(async () => {
+    const next = { ...(await getSettings()), ...patch };
+    if (guardDefaultsPatch) {
+      const toggles = NotmeEnvironment.SURFACES.filter(({ key, seeded }) =>
+        seeded && typeof guardDefaultsPatch[key] === 'boolean');
+      next.guardDefaults = { ...next.guardDefaults,
+        ...Object.fromEntries(toggles.map(({ key }) => [key, guardDefaultsPatch[key]])) };
+    }
+    await chrome.storage.local.set({ settings: next });
+    if (!guardDefaultsPatch && Object.keys(patch).some(key => key !== 'guardDefaults')) {
+      const { override } = await chrome.storage.local.get('override');
+      if (override) {
+        override.enabled = next.enabled;
+        override.acc = next.accuracyM;
+        override.tzEnabled = next.tzEnabled;
+        override.langEnabled = next.langEnabled;
+        await chrome.storage.local.set({ override });
+      }
+    }
+    if ('refreshMinutes' in patch) await ensureAlarm();
+    return next;
+  });
+  settingsWrite = work.catch(() => {});
+  return work;
 }
 
 async function patchState(patch) {
@@ -200,28 +222,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     await legacyCleanup;
     if (msg && msg.type === 'REFRESH') {
+      await settingsWrite;
       await refresh();
     } else if (msg && msg.type === 'SET_SETTINGS') {
-      const next = await saveSettings(msg.patch || {});
-      const { override } = await chrome.storage.local.get('override');
-      if (override) {
-        override.enabled = next.enabled;
-        override.acc = next.accuracyM;
-        override.tzEnabled = next.tzEnabled;
-        override.langEnabled = next.langEnabled;
-        await chrome.storage.local.set({ override });
-      }
-
-      if (msg.patch && 'refreshMinutes' in msg.patch) await ensureAlarm();
+      await saveSettings(msg.patch || {}, msg.guardDefaultsPatch);
     }
     // Return a fresh snapshot for any message (covers GET_STATE too).
+    await settingsWrite;
     const { state, override, settings } = await chrome.storage.local.get(['state', 'override', 'settings']);
-    sendResponse({ state, override, settings: { ...DEFAULT_SETTINGS, ...(settings || {}) } });
-  })();
+    sendResponse({ state, override, identityProfile: IDENTITY_PROFILE, settings: { ...DEFAULT_SETTINGS, ...(settings || {}) } });
+  })().catch(error => sendResponse({ error: error.message }));
   return true; // keep channel open for async sendResponse
 });
 
 self.notmeGuardSettings = getSettings;
+self.notmeSaveGuardDefaults = selection => saveSettings({ guardDefaults: selection });
 self.notmeGuardIdentity = () => IDENTITY_PROFILE;
 self.notmePrepareEnvironment = async (network, settings, selection, onExit) => {
   let location = null;
@@ -251,9 +266,15 @@ self.notmePrepareEnvironment = async (network, settings, selection, onExit) => {
   if (selection.enabled && profile.lat == null) checks.push({ name: '伪装位置', status: 'fail', detail: '未取得可用的位置坐标' });
   if (selection.webrtcProtect) checks.push({ name: 'WebRTC 保护', status: 'ok',
     detail: '确认后仅在此网站禁用 WebRTC 连接，其他网站保持默认' });
+  if (!NotmeEnvironment.webglMetadataReady(selection)) checks.push({ name: 'WebGL 元数据', status: 'fail',
+    detail: '请填写 WebGL 厂商和渲染器' });
+  const { customUserAgent, webglVendor, webglRenderer, ...options } = selection;
+  const identityProfile = NotmeIdentity.withUserAgent(IDENTITY_PROFILE, selection.identityEnabled ? customUserAgent : '');
+  if (!identityProfile) checks.push({ name: 'User-Agent', status: 'fail', detail: NotmeIdentity.USER_AGENT_ERROR });
   if (checks.some(check => check.status !== 'ok')) return { checks, override: null };
   const override = {
-    ...profile, ...selection, guardSelection: true, acc: settings.accuracyM, ts: Date.now(), identityProfile: IDENTITY_PROFILE,
+    ...profile, ...options, ...(selection.webglMetadata ? { webglVendor, webglRenderer } : {}),
+    guardSelection: true, acc: settings.accuracyM, ts: Date.now(), identityProfile,
   };
   return { checks, override };
 };

@@ -21,14 +21,14 @@ listed below, using the data needed for those checks.
 3. It optionally asks BigDataCloud for a human-readable address of that point,
    purely so the environment page can display it.
 4. A content script injects the chosen coordinate into `navigator.geolocation`
-   only on selected Anthropic pages and the two listed verification sites. Other sites remain native.
+   only on selected Anthropic pages and the listed verification sites. Other sites remain native.
 5. Page scripts also apply the configured timezone, locale, and font protections.
    Browser/device masking presents ordinary Chrome/Chromium brands and an empty
    device model, using a generic profile for the reported Chromium version and
-   OS family. Anthropic pages and the two verification hosts use per-visit choices. Other sites,
-   except the two listed verification sites, retain native APIs.
+   OS family. Anthropic pages and the verification hosts use per-visit choices. Other sites,
+   except the listed verification sites, retain native APIs.
 6. Declarative rules modify language and identity headers only on approved
-   Anthropic destination requests and the two exact verification hosts. Third-party pages can also request temporary header spoofing through the review page after destination checks and explicit confirmation. This asks for optional access to the source origin and scopes rules to the source tab and reviewed destination hosts. Rules are removed when the source page reloads, leaves or closes; browser-granted origin access can remain until revoked in extension settings. Source-page JavaScript and request bodies are not rewritten. Browser/device masking adds no network endpoints or telemetry.
+   Anthropic destination requests and the exact verification hosts. Third-party pages can also request temporary header spoofing through the review page after destination checks and explicit confirmation. This asks for optional access to the source origin and scopes rules to the source tab and reviewed destination hosts. Rules are removed when the source page reloads, leaves or closes; browser-granted origin access can remain until revoked in extension settings. Source-page JavaScript and request bodies are not rewritten. Browser/device masking adds no network endpoints or telemetry.
 7. Before an Anthropic navigation, the local check page requests the target
    host's `/cdn-cgi/trace` three times without cookies, credentials or a referrer.
    Confirmation repeats this probe. The target's reported exit IP is used for an
@@ -81,8 +81,8 @@ listed below, using the data needed for those checks.
 These are the background endpoints used by the extension. Explicit destination-IP
 and STUN/IPv6-IP lookups send those observed IPs to `ipwho.is`, `ipapi.co`, or `ipinfo.io`; these
 services may see a different source IP under split routing. Host access is
-limited to the seven Anthropic roots, the two verification hosts and listed diagnostic providers. Content
-scripts match Anthropic origins, the two exact verification hosts and inherited-origin frames.
+limited to the seven Anthropic roots, the verification hosts and listed diagnostic providers. Content
+scripts match Anthropic origins, the exact verification hosts and inherited-origin frames.
 
 ## What is stored, and where
 
@@ -120,7 +120,7 @@ scripts match Anthropic origins, the two exact verification hosts and inherited-
 
 ## A note on trust
 
-Content scripts run on the seven Anthropic roots and their subdomains, plus the exact hosts `fuck-claude.vercel.app` and `fuck-claude.app`. Verification sites also require selection and confirmation before every visit or reload. Before confirmation, the extension sends no request to those hosts; it checks `claude.ai/cdn-cgi/trace` and prepares the profile alongside the listed third-party diagnostics and IP services. Their language and identity headers are modified only when selected; no other Vercel hosts are included.
+Content scripts run on the seven Anthropic roots and their subdomains, plus the exact hosts `fuck-claude.vercel.app`, `fuck-claude.app`, and `meowvps.com`. Verification sites also require selection and confirmation before every visit or reload. Before confirmation, the extension sends no request to those hosts; it checks `claude.ai/cdn-cgi/trace` and prepares the profile alongside the listed third-party diagnostics and IP services. Their language and identity headers are modified only when selected; no other Vercel hosts are included.
 Host permissions additionally allow the public IP/geolocation/map endpoints.
 The scripts do not read page contents. Header rules apply only within the approved tab to Anthropic destinations or the selected exact verification host. On upgrade, old global header rules and notme's old
 WebRTC privacy override are removed.

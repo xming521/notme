@@ -69,6 +69,9 @@ details section { border: 0; border-radius: 0; }
 .switch-options input:disabled + span { opacity: .5; cursor: default; }
 .timezone-setting { display: block; margin-top: 14px; font-size: 16px; }
 .timezone-setting select { display: block; max-width: 100%; margin-top: 6px; }
+.webgl-settings, .user-agent-setting { display: grid; gap: 10px; margin-top: 14px; font-size: 16px; }
+.webgl-settings input, .user-agent-setting input { display: block; width: min(100%, 34rem); margin-top: 6px; }
+.webgl-settings button, .user-agent-setting button { justify-self: start; }
 input, select { font: inherit; color: inherit; border: 1px solid #ccd6e0; border-radius: 9px; padding: 9px 12px; background: white; }
 .preferences { display: grid; grid-template-columns: 1fr 220px; align-items: center; gap: 18px; padding: 10px 24px 18px; }
 .preferences label span { color: var(--muted); font-size: 16px; margin-left: 6px; }

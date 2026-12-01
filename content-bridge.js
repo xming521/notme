@@ -2,7 +2,7 @@
 (function () {
   let host = location.hostname || '';
   if (!host) { try { host = new URL(window.origin).hostname; } catch (_) {} }
-  const verification = /^(fuck-claude\.vercel\.app|fuck-claude\.app)\.?$/i.test(host);
+  const verification = /^(fuck-claude\.vercel\.app|fuck-claude\.app|meowvps\.com)\.?$/i.test(host);
   if (!verification && !/(^|\.)(anthropic\.com|claude\.ai|claude\.com|claude\.app|claudeusercontent\.com|claudemcpcontent\.com|claude\.site)\.?$/i.test(host)) return;
   const MARK = '__nmb__';
   function publish() {
